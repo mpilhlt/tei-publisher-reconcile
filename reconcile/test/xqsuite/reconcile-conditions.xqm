@@ -161,3 +161,12 @@ declare
 function t:evaluate-with-no-extractor-never-matches() {
     reconc-cond:evaluate((), <person/>, map { "id": "nonexistent", "values": ("anything"), "required": false(), "quantifier": "any", "qualifier": () })?matched
 };
+
+(:~ Same invariant, but for quantifier "none" specifically — a real, previously-shipped bug:
+ : "not(some $m in (false()) satisfies $m)" is true(), so a missing extractor used to make a
+ : "none" condition match every candidate instead of none. :)
+declare
+    %test:assertFalse
+function t:evaluate-with-no-extractor-never-matches-for-none-quantifier() {
+    reconc-cond:evaluate((), <person/>, map { "id": "nonexistent", "values": ("anything"), "required": false(), "quantifier": "none", "qualifier": () })?matched
+};

@@ -129,18 +129,28 @@ declare function reconc-cond:matches-value($actual as item(), $wanted as item(),
  : define this property at all) means "never matches" — harmless for an optional
  : condition, correctly excludes every candidate for a required one. :)
 declare function reconc-cond:evaluate($extractor as function(*)?, $entity as element(), $condition as map(*)) as map(*) {
-    let $actual := if (exists($extractor)) then $extractor($entity) else ()
-    let $per-wanted :=
-        for $w in $condition?values
-        return some $a in $actual satisfies reconc-cond:matches-value($a, $w, $condition?qualifier)
     let $matched :=
-        if (empty($per-wanted)) then
+        (: An absent extractor must never match, regardless of quantifier - checked before even
+         : looking at $condition?values. Getting this ordering wrong is a real, previously-shipped
+         : bug: for quantifier "none", $per-wanted below would be a sequence of false() (one per
+         : wanted value, since "some $a in () satisfies ..." is false(), not the empty sequence),
+         : and "not(some ... satisfies false())" evaluates to true() - the exact opposite of "never
+         : matches" for a type that doesn't define this property at all. :)
+        if (empty($extractor)) then
             false()
-        else if ($condition?quantifier eq "all") then
-            every $m in $per-wanted satisfies $m
-        else if ($condition?quantifier eq "none") then
-            not(some $m in $per-wanted satisfies $m)
         else
-            some $m in $per-wanted satisfies $m
+            let $actual := $extractor($entity)
+            let $per-wanted :=
+                for $w in $condition?values
+                return some $a in $actual satisfies reconc-cond:matches-value($a, $w, $condition?qualifier)
+            return
+                if (empty($per-wanted)) then
+                    false()
+                else if ($condition?quantifier eq "all") then
+                    every $m in $per-wanted satisfies $m
+                else if ($condition?quantifier eq "none") then
+                    not(some $m in $per-wanted satisfies $m)
+                else
+                    some $m in $per-wanted satisfies $m
     return map { "required": $condition?required, "matched": $matched }
 };
