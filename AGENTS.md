@@ -137,10 +137,21 @@ the running code is the new code before debugging logic.
   regenerate. Jinks preserves unrelated local edits and reports conflicts, but source-of-truth is
   the profile.
 - **Roaster does not resolve `$ref`** — keep each OpenAPI spec self-contained (or bundle before use).
-- **CORS is central, not per-handler.** The base controller echoes the request `Origin` only if it
-  matches `config:origin-whitelist` (localhost/127.0.0.1 by default). Local testbench + Cypress
-  (`cy.api` uses a localhost Origin) work unchanged. **Do not add per-route CORS code.** Widen the
-  whitelist only if you deliberately switch to the hosted testbench (a security-relevant change).
+- **CORS is central, not per-handler — but the whitelist is weaker than it sounds.** The base
+  controller (`base10/controller.tpl.xql`'s `local:allowOriginDynamic`) echoes the request `Origin`
+  back **and sets `Access-Control-Allow-Credentials: true`** only if it matches
+  `config:origin-whitelist` (localhost/127.0.0.1 by default) — but for any *other* origin it does
+  **not** omit the CORS header, it falls back to a bare `Access-Control-Allow-Origin: *`. Verified
+  live: `curl -H "Origin: https://evil.example" .../api/reconcile` still gets `*` back. Practically,
+  this means every reconcile route is already readable by **any** origin for a plain, non-credentialed
+  fetch — the whitelist only gates the *credentialed* (cookie/Authorization-bearing) case, it is not
+  a general cross-origin access control. That's an acceptable, common pattern for a public,
+  unauthenticated API like this one (there's no session-based privilege for the whitelist to protect
+  here), but do not describe or rely on it as "blocking other origins" — it doesn't. Local testbench +
+  Cypress (`cy.api` uses a localhost Origin) work unchanged either way. **Do not add per-route CORS
+  code.** Widen the whitelist only if you deliberately want a *credentialed* cross-origin client
+  (e.g. the hosted testbench) to work — a security-relevant change for that specific case, not for
+  read access in general.
 - **Advertise both versions** in the manifest `versions` and make each version's responses conform
   (query shape differs; `type_strict` removed in 1.0).
 - **Definition of done is not "curl works"** — see below.
