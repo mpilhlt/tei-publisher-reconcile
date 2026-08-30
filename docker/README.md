@@ -4,7 +4,7 @@ A self-contained image with the `reconcile` profile, the patched `annotate` prof
 self-hostable `tei-publisher-components` build, and patched `tei-publisher-lib` (`6.1.1`) and
 `roaster` (`1.13.0`) packages all baked in. `docker run` (or `podman run`) and it's up — no manual
 profile upload or `jinks create` steps. Currently published as
-`ghcr.io/mpilhlt/tei-publisher-reconcile/tp-reconc-demo:0.1.2` (and `:latest`).
+`ghcr.io/mpilhlt/tei-publisher-reconcile/tp-reconc-demo:0.1.3` (and `:latest`).
 
 [^1]: In the context of the reconciliation project, the `annotate` profile included with
 `tei-publisher-jinks` was updated to integrate mapping of multiple authority db fields to
@@ -249,7 +249,8 @@ round-trip against both the 0.2 and 1.0-draft local testbenches) is green agains
 
 A later regression pass (2026-08-30, after rebasing the `jinks`/`roaster`/`components` forks onto
 their current upstream — see the `fork_rebases_aug2026` project memory) rebuilt this image fresh and
-caught two more real bugs, both since fixed in `reconcile/`, not yet in a published image tag:
+caught two more real bugs, plus a follow-up security review of `reconcile/` and the annotate
+editor's client code found three more — all five now fixed and baked into `0.1.3`:
 - **XQPST0003/err:XPDY0002 "Undefined context sequence for 'child::{}id'" breaking `POST /api/odd`
   for every single ODD/output-mode combination**, entirely unrelated to the ODD-stub bug above — a
   raw, unescaped `<pb-param ...>` tag and a live single-brace `{id}` accidentally landed inside a
@@ -257,13 +258,28 @@ caught two more real bugs, both since fixed in `reconcile/`, not yet in a publis
   real XQuery direct element constructor representing generated code (the file's own `{{ }}`
   doubled-brace convention exists precisely to prevent this). Fixed upstream in the
   `tei-publisher-lib` fork (`9238d76`, `e6b4661`).
-- **Stored XSS in `GET /suggest/flyout` and a `500` + internal-path leak on a non-numeric `limit`
-  query parameter** on four routes — both found during a subsequent security review of `reconcile/`
-  itself, fixed there (see that repo's own commit history). The full regression suite (26 XQSuite +
-  48 Cypress API + 6 Cypress GUI, cors-check, both testbenches) is green against a freshly built,
-  **unpublished** local image incorporating all of the above — rebuild locally
-  (`podman build -f docker/Dockerfile -t tp-reconc-demo .`) to pick these up; no new version has
-  been tagged/pushed to `ghcr.io` yet.
+- **Stored XSS in `GET /suggest/flyout`**: its "html" field was built by raw string concatenation,
+  not a real element constructor, and interpolated an entity's label — text extracted straight from
+  document content — unescaped. Fixed in `reconcile/` (`reconc:escape-html`).
+- **`500` + internal-path leak on a non-numeric `limit` query parameter** on four routes
+  (`suggest/entity`, `suggest/property`, `suggest/type`, `extend/propose`) — roaster's own
+  parameter-casting middleware threw uncaught for an OpenAPI `type: integer` parameter. Fixed in
+  `reconcile/` by loosening those params to `type: string` and parsing them the same lenient,
+  capped way the POST-body `limit` already was.
+- **A property condition with `matchQuantifier: "none"` against a property a candidate's type
+  doesn't define at all was incorrectly treated as matching** — the opposite of the documented
+  "absent extractor never matches" contract. Fixed in `reconcile/`'s `reconc-cond:evaluate`.
+- **Two client-side stored-XSS spots in the annotate editor**: `pb-authority-lookup.js` rendered
+  every connector's search-result label as raw HTML by default (not just the flyout above) —
+  scoped to an explicit opt-in `labelIsHtml` flag, set only by KBGA's own pre-formatted `asHtml`
+  field. `annotations.js` built a `.form-ref` status message's `innerHTML` from a template literal
+  interpolating the reference field's value (pre-populated from a document's own `@ref`/`@key`
+  attribute) and set the "note" detail popup's `innerHTML` straight from document content — both
+  now use real text nodes/`.textContent` instead.
+
+Full regression (26 XQSuite + 48 Cypress API + 6 Cypress GUI, `cors-check.sh`, both testbenches) is
+green against a completely clean (`--no-cache`) rebuild incorporating all five fixes, published as
+`0.1.3`.
 
 One more log line is expected and **not** a bug: `pb-login`'s own `_checkLogin` component
 (`tei-publisher-components/src/pb-login.js`) issues an unauthenticated status-check POST to
