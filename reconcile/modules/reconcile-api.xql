@@ -99,12 +99,18 @@ declare %private function reconc:as-query-map($query as item()*) as map(*) {
     if ($query instance of map(*)) then $query else map {}
 };
 
-(:~ Parses a query's "limit" into a valid xs:integer, capped at MAX_LIMIT,
- : defaulting to $default on anything that isn't a valid integer (e.g. a
- : non-numeric string) instead of raising a fatal cast error — same "one bad row
- : must not crash the whole batch" reasoning as reconc:as-query-map. Confirmed
- : live: an unparsable "limit" used to turn into an HTTP 500 (err:FORG0001) for
- : the entire batch. :)
+(:~ Parses a "limit" value into a valid xs:integer, capped at MAX_LIMIT, defaulting to
+ : $default on anything that isn't a valid integer (e.g. a non-numeric string) instead
+ : of raising a fatal cast error — same "one bad row must not crash the whole batch"
+ : reasoning as reconc:as-query-map. Confirmed live: an unparsable "limit" in a
+ : reconcile query batch used to turn into an HTTP 500 (err:FORG0001) for the entire
+ : batch. Also the required helper for every GET route's own "limit" query parameter
+ : (suggest/entity, suggest/property, suggest/type, extend/propose) — those params must
+ : be declared "type": "string" in reconcile-api.tpl.json, not "integer": roaster's own
+ : parameter-casting middleware (parameters.xql) calls xs:integer() with no try/catch
+ : for a "type": "integer" parameter, so a non-numeric "limit" used to 500 with an
+ : internal module path/line leaked in the response *before* this function, or even
+ : reconc:suggest-entity itself, ever ran. :)
 declare %private function reconc:safe-limit($raw as item()*, $default as xs:integer) as xs:integer {
     let $n :=
         try {
@@ -522,7 +528,7 @@ declare function reconc:reconcile($request as map(*)) {
 declare function reconc:suggest-entity($request as map(*)) {
     let $prefix := $request?parameters?prefix
     let $types := reconc:normalize-types($request?parameters?type)
-    let $limit := min((($request?parameters?limit, 10)[1], $reconc-config:MAX_LIMIT))
+    let $limit := reconc:safe-limit($request?parameters?limit, 10)
     let $candidates := reconc:candidates($types, map { "name": $prefix, "ids": (), "properties": [] }, $limit, map {})
     return
         map {
@@ -564,7 +570,7 @@ declare %private function reconc:properties-for-type($type-id as xs:string?) as 
 declare function reconc:suggest-property($request as map(*)) {
     let $prefix := reconc:normalize-text($request?parameters?prefix)
     let $type := $request?parameters?type
-    let $limit := min((($request?parameters?limit, 20)[1], $reconc-config:MAX_LIMIT))
+    let $limit := reconc:safe-limit($request?parameters?limit, 20)
     let $matches :=
         for $p in reconc:properties-for-type($type)
         where $prefix eq "" or contains(reconc:normalize-text($p?id), $prefix) or contains(reconc:normalize-text($p?name), $prefix)
@@ -579,7 +585,7 @@ declare function reconc:suggest-property($request as map(*)) {
  :)
 declare function reconc:suggest-type($request as map(*)) {
     let $prefix := reconc:normalize-text($request?parameters?prefix)
-    let $limit := min((($request?parameters?limit, 20)[1], $reconc-config:MAX_LIMIT))
+    let $limit := reconc:safe-limit($request?parameters?limit, 20)
     let $matches :=
         map:for-each($reconc-config:TYPES, function($id, $def) {
             if ($prefix eq "" or contains(reconc:normalize-text($id), $prefix) or contains(reconc:normalize-text($def?name), $prefix)) then
@@ -589,6 +595,21 @@ declare function reconc:suggest-type($request as map(*)) {
         })
     return
         map { "result": array { subsequence($matches, 1, max(($limit, 0))) } }
+};
+
+(:~ XML-escapes a string for safe embedding as HTML text content. Needed because
+ : reconc:suggest-flyout builds its "html" field via plain string concatenation, not a
+ : real element constructor — unlike reconc:render-html's property-rows table, which
+ : gets escaping for free from direct element construction, e.g. <td>{$s}</td>. ("&amp;"
+ : below is XQuery's predefined entity reference for a literal "&" character, valid
+ : inside any XQuery string literal per the language spec — not XML markup; the search
+ : arg "&amp;" is one literal "&", the replacement "&amp;amp;" is the 5-character string
+ : "&amp;", same trick reconcile-fulltext.xql's escape-token uses.) :)
+declare %private function reconc:escape-html($s as xs:string?) as xs:string {
+    if (empty($s)) then
+        ""
+    else
+        replace(replace(replace($s, "&amp;", "&amp;amp;"), "<", "&amp;lt;"), ">", "&amp;gt;")
 };
 
 (:~
@@ -607,7 +628,17 @@ declare function reconc:suggest-type($request as map(*)) {
  : suggest.{entity,property,type} object is the only way to stop that. Confirmed live:
  : this exact 404 loop is what appeared in the server log immediately after selecting a
  : property in OpenRefine's "Add columns from reconciled values" dialog.
- :)
+ :
+ : The "html" field is embedded by the *client* directly into the page DOM (OpenRefine's
+ : own suggest widget does `.html(data.html)`; this project's annotate-editor connector
+ : does `container.innerHTML = output` for the sibling /preview route — see
+ : ReconciliationService.info() in tei-publisher-components) — so every interpolated
+ : name here MUST be escaped. An entity's label is not developer-controlled config the
+ : way property/type names are: it's extracted straight from document content (e.g.
+ : tei:persName/string()), which anyone with document-edit access (the annotate editor
+ : itself, or the "upload" profile) can influence. Confirmed live: an unescaped
+ : `<script>` planted in a person's persName came back verbatim in this endpoint's "html"
+ : field before this fix. :)
 declare function reconc:suggest-flyout($request as map(*)) {
     let $kind := $request?parameters?kind
     let $id := $request?parameters?id
@@ -615,13 +646,13 @@ declare function reconc:suggest-flyout($request as map(*)) {
         switch ($kind)
         case "property" return
             let $prop := reconc:property-by-id($id)
-            return if (exists($prop)) then "<p>" || $prop?name || "</p>" else ()
+            return if (exists($prop)) then "<p>" || reconc:escape-html($prop?name) || "</p>" else ()
         case "type" return
             let $type := $reconc-config:TYPES?($id)
-            return if (exists($type)) then "<p>" || $type?name || "</p>" else ()
+            return if (exists($type)) then "<p>" || reconc:escape-html($type?name) || "</p>" else ()
         default return
             let $found := reconc:entity-by-id($id)
-            return if (exists($found)) then "<p>" || reconc:label($found?entity, $found?type-id) || "</p>" else ()
+            return if (exists($found)) then "<p>" || reconc:escape-html(reconc:label($found?entity, $found?type-id)) || "</p>" else ()
     return
         map { "id": $id, "html": ($html, "") [1] }
 };
@@ -888,7 +919,7 @@ declare function reconc:extend($request as map(*)) {
  :)
 declare function reconc:extend-propose($request as map(*)) {
     let $type := $request?parameters?type
-    let $limit := ($request?parameters?limit, 20)[1]
+    let $limit := reconc:safe-limit($request?parameters?limit, 20)
     let $props := subsequence(reconc:properties-for-type($type), 1, max(($limit, 0)))
     return
         map:merge((

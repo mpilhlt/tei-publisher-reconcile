@@ -298,6 +298,111 @@ describe('suggest services (shape shared by 0.2 and 1.0-draft)', () => {
   })
 })
 
+describe('suggest/flyout (0.2 legacy hover preview)', () => {
+  it('kind=property returns an escaped <p> with the property name', () => {
+    cy.api({ url: '/api/reconcile/suggest/flyout', qs: { kind: 'property', id: 'gnd' } })
+      .then(({ status, body }) => {
+        expect(status).to.eq(200)
+        expect(body.html).to.eq('<p>GND identifier</p>')
+      })
+  })
+
+  it('kind=type returns an escaped <p> with the type name', () => {
+    cy.api({ url: '/api/reconcile/suggest/flyout', qs: { kind: 'type', id: 'person' } })
+      .then(({ status, body }) => {
+        expect(status).to.eq(200)
+        expect(body.html).to.eq('<p>Person</p>')
+      })
+  })
+
+  it('kind=entity returns an escaped <p> with the entity label', () => {
+    cy.api({ url: '/api/reconcile/suggest/flyout', qs: { kind: 'entity', id: 'gnd-119442086' } })
+      .then(({ status, body }) => {
+        expect(status).to.eq(200)
+        expect(body.html).to.include('Dantiscus')
+      })
+  })
+
+  // Regression test for a real, live-confirmed stored-XSS: reconc:suggest-flyout builds its
+  // "html" field via plain string concatenation (not a real element constructor), and its
+  // entity branch interpolates reconc:label(...) - text extracted straight from document
+  // content (tei:persName), which anyone with document-edit access can influence. This "html"
+  // field is embedded directly into the page DOM by clients (OpenRefine's own suggest widget
+  // does `.html(data.html)`; this project's own annotate-editor connector does
+  // `container.innerHTML = output` on the sibling /preview route's response - see
+  // ReconciliationService.info() in tei-publisher-components). Before the fix, a persName
+  // containing a literal "<script>" came back completely unescaped in this response.
+  describe('escapes document-sourced content (regression, XSS)', () => {
+    const personDoc = '/db/apps/tp-reconc/data/registers/persons.xml'
+    const targetId = 'gnd-119442086'
+    const originalName = 'Dantiscus, Ioannes'
+    const payloadName = 'Dantiscus, Ioannes<script>alert(document.domain)</script>'
+
+    function setPersName(value) {
+      const query = `
+        declare namespace tei="http://www.tei-c.org/ns/1.0";
+        let $e := doc("${personDoc}")//tei:person[@xml:id="${targetId}"]/tei:persName[1]
+        return (update value $e with "${value.replace(/</g, '&lt;').replace(/>/g, '&gt;')}", "ok")
+      `
+      return cy.request({
+        method: 'POST',
+        url: 'http://localhost:8080/exist/rest/db',
+        auth: { user: 'admin', password: '' },
+        headers: { 'Content-Type': 'application/xml' },
+        body: `<query xmlns="http://exist.sourceforge.net/NS/exist" wrap="no"><text><![CDATA[${query}]]></text></query>`,
+        failOnStatusCode: false,
+      })
+    }
+
+    before(() => setPersName(payloadName))
+    after(() => setPersName(originalName))
+
+    it('never reflects a raw <script> tag in the flyout html', () => {
+      cy.api({ url: '/api/reconcile/suggest/flyout', qs: { kind: 'entity', id: targetId } })
+        .then(({ body }) => {
+          expect(body.html).to.not.include('<script>')
+          expect(body.html).to.include('&lt;script&gt;')
+        })
+    })
+  })
+})
+
+// Regression tests for a real bug: these "limit" query parameters used to be declared
+// "type": "integer" in the OpenAPI spec, so roaster's own parameter-casting middleware
+// (parameters.xql) called xs:integer() on the raw value with no try/catch *before* the
+// handler ever ran - a non-numeric "limit" 500'd with an internal module path/line leaked
+// in the response body instead of a clean fallback. Now declared "type": "string" and
+// parsed leniently via reconc:safe-limit, matching how the POST body's own "limit" field
+// (never roaster-typed) already worked.
+describe('the "limit" query parameter degrades gracefully on every route that has one', () => {
+  ['suggest/entity', 'suggest/property', 'suggest/type'].forEach((route) => {
+    it(`GET /${route}?limit=abc falls back to the default instead of a 500`, () => {
+      cy.api({ url: `/api/reconcile/${route}`, qs: { prefix: 'a', limit: 'abc' } })
+        .then(({ status, body }) => {
+          expect(status).to.eq(200)
+          expect(body.result).to.be.an('array')
+        })
+    })
+  })
+
+  it('GET /extend/propose?limit=abc falls back to the default instead of a 500', () => {
+    cy.api({ url: '/api/reconcile/extend/propose', qs: { type: 'person', limit: 'abc' } })
+      .then(({ status, body }) => {
+        expect(status).to.eq(200)
+        expect(body.limit).to.eq(20)
+        expect(body.properties.length).to.be.greaterThan(0)
+      })
+  })
+
+  it('GET /extend/propose?limit=<huge> is clamped to MAX_LIMIT, not echoed verbatim', () => {
+    cy.api({ url: '/api/reconcile/extend/propose', qs: { type: 'person', limit: '99999999999999999999' } })
+      .then(({ status, body }) => {
+        expect(status).to.eq(200)
+        expect(body.limit).to.eq(1000)
+      })
+  })
+})
+
 describe('preview and view services', () => {
   it('GET /preview?id=... returns an HTML fragment mentioning the entity', () => {
     cy.api({ url: '/api/reconcile/preview', qs: { id: 'kbga-actors-136' } })
