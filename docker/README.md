@@ -247,6 +247,24 @@ route. Full regression (25 XQSuite + 39 Cypress API + 6 Cypress GUI + `cors-chec
 round-trip against both the 0.2 and 1.0-draft local testbenches) is green against this image as of
 `0.1.2`.
 
+A later regression pass (2026-08-30, after rebasing the `jinks`/`roaster`/`components` forks onto
+their current upstream — see the `fork_rebases_aug2026` project memory) rebuilt this image fresh and
+caught two more real bugs, both since fixed in `reconcile/`, not yet in a published image tag:
+- **XQPST0003/err:XPDY0002 "Undefined context sequence for 'child::{}id'" breaking `POST /api/odd`
+  for every single ODD/output-mode combination**, entirely unrelated to the ODD-stub bug above — a
+  raw, unescaped `<pb-param ...>` tag and a live single-brace `{id}` accidentally landed inside a
+  doc comment sitting *inside* `tei-publisher-lib`'s `model:map()`, in the exact region that's a
+  real XQuery direct element constructor representing generated code (the file's own `{{ }}`
+  doubled-brace convention exists precisely to prevent this). Fixed upstream in the
+  `tei-publisher-lib` fork (`9238d76`, `e6b4661`).
+- **Stored XSS in `GET /suggest/flyout` and a `500` + internal-path leak on a non-numeric `limit`
+  query parameter** on four routes — both found during a subsequent security review of `reconcile/`
+  itself, fixed there (see that repo's own commit history). The full regression suite (26 XQSuite +
+  48 Cypress API + 6 Cypress GUI, cors-check, both testbenches) is green against a freshly built,
+  **unpublished** local image incorporating all of the above — rebuild locally
+  (`podman build -f docker/Dockerfile -t tp-reconc-demo .`) to pick these up; no new version has
+  been tagged/pushed to `ghcr.io` yet.
+
 One more log line is expected and **not** a bug: `pb-login`'s own `_checkLogin` component
 (`tei-publisher-components/src/pb-login.js`) issues an unauthenticated status-check POST to
 `/api/login/` on every page load to find out whether a session already exists; a `401 Wrong user

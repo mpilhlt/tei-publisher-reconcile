@@ -16,7 +16,7 @@ creation/regeneration, and troubleshooting).
 BASE=http://localhost:8080/exist/apps/tp-reconc/api/reconcile
 ```
 
-The automated regression suite (25 XQSuite + 45 Cypress tests, both spec versions and
+The automated regression suite (26 XQSuite + 54 Cypress tests, both spec versions and
 both server/client aspects) is the authoritative check — this guide is for when you want
 to see it work yourself, or debug something the automated suite doesn't cover (a live
 OpenRefine session, the official testbench UI).
@@ -137,10 +137,10 @@ added just for extend) resolves both at once.
 ## Full regression (automated)
 
 ```bash
-# XQSuite (25 tests)
+# XQSuite (26 tests)
 skills/teipublisher-reconciliation-testing/scripts/ci-run-xqsuite.sh tp-reconc
 
-# Cypress: API (39) + annotate GUI (6), from the generated-app checkout
+# Cypress: API (48) + annotate GUI (6), from the generated-app checkout
 cd tp-reconc-checkout && npx cypress run \
   --spec "test/cypress/e2e/api/reconcile.cy.js,test/cypress/e2e/gui/annotate-reconciliation.cy.js"
 ```
