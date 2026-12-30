@@ -55,8 +55,9 @@ Most iterations stay in layers 1–3; only gate "done" on layer 4.
    echoes the caller's `Origin` (governed by `config:origin-whitelist`). `scripts/cors-check.sh`.
 4. **Reconciliation testbench (0.2 AND 1.0), run locally.** The closest thing to an authoritative
    judge. Run it **locally** — the stock origin-whitelist already allows `localhost`, so no
-   security-relevant config change is needed. Gate "done" on this. See
-   `references/testbench-automation.md`.
+   security-relevant config change is needed. Both gates are driven headlessly by
+   `scripts/run-testbench-cypress.sh <checkout> <artifacts-dir> <label>`, which also saves the
+   screenshots and page text; gate "done" on this. See `references/testbench-automation.md`.
 
 ## The dev loop (v10 / jinks-cli)
 
@@ -136,7 +137,8 @@ that whitelist allows only `localhost`/`127.0.0.1`. Consequences:
 - [ ] Cypress API tests green: manifest (GET, no params) + reconcile (POST) + any sub-services.
 - [ ] Those responses **validate against the reconciliation JSON Schemas** for **both** 0.2 and 1.0.
 - [ ] `cors-check.sh` green for every route the testbench calls (local Origin echoed; preflight ok).
-- [ ] **Local** reconciliation testbench **0.2** and **1.0** both run clean (save the result/screenshot).
+- [ ] **Local** reconciliation testbench **0.2** and **1.0** both run clean
+      (`scripts/run-testbench-cypress.sh`, which saves the result text and screenshots).
 - [ ] Re-run once against a freshly recreated container / `jinks update --all` to prove no reliance
       on leftover DB state.
 

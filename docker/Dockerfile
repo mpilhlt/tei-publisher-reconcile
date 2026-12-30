@@ -64,6 +64,10 @@ RUN npm install -g @teipublisher/jinks-cli@2.4.0 --prefix /opt/jinks-cli
 FROM docker.io/library/node:22-slim AS roaster-builder
 WORKDIR /src
 COPY tei-publisher-roaster/package.json tei-publisher-roaster/package-lock.json ./
+# Fail fast -- and explain -- when the checkout is not the 1.x backport branch. The .xar is
+# version-pinned below, so a 2.x checkout would otherwise only surface as a missing dist/ file
+# after the whole (slow) build.
+RUN node -e 'const v = require("./package.json").version; if (!/^1\.13\./.test(v)) { console.error("\nERROR: tei-publisher-roaster is at version " + v + ", but this image needs the 1.x backport (1.13.x).\nCheck it out on the right branch and rebuild:\n    git -C tei-publisher-roaster checkout fix/roaster-1.x-route-regex\nbase10 declares roaster semver=\"1\", and 2.x broke how form fields are delivered.\n"); process.exit(1) }'
 RUN npm install
 COPY tei-publisher-roaster/ ./
 RUN npm run build

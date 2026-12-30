@@ -16,17 +16,35 @@ From the repo root (needs `reconcile/`, `tei-publisher-jinks/`, and `tei-publish
 checked out as siblings, same as the rest of this project):
 
 ```bash
-# the roaster checkout must be on the 1.x backport branch - see below
+# the roaster checkout must be on the 1.x backport branch - see below; the build itself refuses
+# a non-1.x checkout with an explicit error, so this is the only prerequisite left to remember
 git -C tei-publisher-roaster checkout fix/roaster-1.x-route-regex
 
-podman build -f docker/Dockerfile -t tp-reconc-demo .
-# or: docker build -f docker/Dockerfile -t tp-reconc-demo .
+# a build whose gate results are cited anywhere must carry the date and commit it was built from
+LABEL="$(date +%Y-%m-%d)-$(git rev-parse --short HEAD)"
+podman build -f docker/Dockerfile -t tp-reconc-demo:"$LABEL" .
+# or: docker build -f docker/Dockerfile -t tp-reconc-demo:"$LABEL" .
 ```
+
+**Tag convention** (so a saved test report always maps to one image):
+
+- `:<yyyy-mm-dd>-<short commit>` — any build whose results are used as gate evidence, built from a
+  clean tree at that commit. This is what the testbench screenshots, Cypress runs and XQSuite
+  reports should name.
+- `:<feature>` (e.g. `:negotiation`, `:merge-test`) — free-form, iteration only. Never cite one as
+  evidence: a reused tag silently points at a different tree later. Delete it once the run it
+  belongs to is recorded (`podman image rm tp-reconc-demo:<feature>`).
+- `<semver>` / `latest` — only for published images (`ghcr.io/mpilhlt/...`), see the intro above.
+
+Be aware that the gates run against the *container*, not the image: `jinks update` on a running
+container after a profile edit changes what is being tested, so re-create the container from the
+image before recording a gate run for that tag.
 
 Two build prerequisites worth knowing (both surfaced in Dec 2026, when a fresh build started
 failing on a checkout that had previously built fine):
 
-- **The roaster checkout must be on `fix/roaster-1.x-route-regex`**, not on `feature/reconcile`.
+- **The roaster checkout must be on `fix/roaster-1.x-route-regex`**, not on `feature/reconcile`
+  (the image build fails fast, naming the branch, if the checkout's version is not 1.13.x).
   That branch is tag `v1.13.1` plus the route-regex anchoring fix (upstream's #122 fix, which
   upstream itself only released in 2.1.1) and upstream's regression tests, plus a
   `body:content-type` fix (accept `+json`/`+xml` structured syntax suffix request media types,

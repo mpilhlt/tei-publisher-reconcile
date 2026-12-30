@@ -47,11 +47,30 @@ it knows, then drives only that version's checks. So:
 - Conversely, a 1.0 run passing says nothing about 0.2 conformance. Treat "both benches green" as
   two separate gates.
 
-A disposable Cypress spec is usually the fastest way to drive both benches and capture evidence
-(screenshots + `body.innerText` per step): `cy.visit(<bench URL>/#/client/)`, type the endpoint
-into `#endpointField`, wait for the validated state, then drive the Match/Suggest/Extend tabs.
-Ignore the 0.2 bench's own `Failed to construct 'URL'` uncaught exception on initial render (its
-`utils.js` builds a URL from the still-empty input).
+## Driving both benches headlessly: `run-testbench-cypress.sh`
+
+Both gates are driven by `scripts/run-testbench-cypress.sh` — it installs the driver spec
+`assets/testbench-run.cy.js` into a generated-app checkout, runs it through Cypress, copies the
+screenshots and the page text out, and removes the spec again. It types the endpoint into
+`#endpointField`, waits for the bench's manifest to validate (a stale/wrong manifest renders an
+`.alert-warning` naming the offending properties), then runs a name query and requires at least one
+result.
+
+```bash
+# both benches, into the profile's own artifact tree
+scripts/run-testbench-cypress.sh <checkout-dir> <profile>/doc/testbench-runs <yyyy-mm-dd>-<run name>
+# -> result-<label>.txt (both versions' page text) + <label>-{1.0,0.2}-{manifest,match}.png
+```
+
+Prerequisites: the platform up, **both** bench dev servers running (`:3000` for 1.0 at
+`/testbench/1.0`, `:3001` for 0.2 at `/testbench/0.2`), and Node 22. `APP_ABBREV` (default
+`tp-reconc`), `EXISTDB_SERVER`, `ENDPOINT`, `BENCH_10_URL`/`BENCH_02_URL` and `KEEP_SPEC=1` adjust
+it. The script appends `?version=0.2` for the 0.2 run for the reason described above, and ignores
+the 0.2 bench's own `Failed to construct 'URL'` uncaught exception on initial render (its `utils.js`
+builds a URL from the still-empty input).
+
+For a one-off manual look, the same spec works interactively (`KEEP_SPEC=1`, then
+`npx cypress open`), and the Suggest/Extend tabs can be driven from a copy of it.
 
 ## Optional: drive the local testbench headlessly with Playwright
 
