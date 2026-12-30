@@ -1,10 +1,10 @@
-# Running the reconciliation testbench (local is the default in v10)
+# Running the reconciliation testbench (local is the default)
 
 The testbench is a client-side React app that calls your service **from the browser** and reports
 pass/warn/fail per check (manifest validity, reconcile behaviour, suggest/preview/extend, CORS).
 There is no server API to POST your URL to.
 
-Decisive platform fact: TEI Publisher v10's CORS echoes the caller `Origin` only if it matches
+Decisive platform fact (true on both v10 and v11): TEI Publisher's CORS echoes the caller `Origin` only if it matches
 `config:origin-whitelist`, which by default allows **only `localhost`/`127.0.0.1`**. Therefore:
 
 - **Running the testbench locally is the default and recommended gate** — its origin

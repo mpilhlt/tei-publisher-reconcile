@@ -1,7 +1,7 @@
 # TEI Publisher Reconciliation
 
 A [Reconciliation Service API](https://reconciliation-api.github.io/specs/)
-implementation for [TEI Publisher](https://teipublisher.com/) v10, plus a matching client
+implementation for [TEI Publisher](https://teipublisher.com/) v11, plus a matching client
 integration for looking up and linking named entities (people, places, organizations, works)
 against any reconciliation service — this one included — while annotating a TEI document.
 
@@ -28,7 +28,7 @@ against any reconciliation service — this one included — while annotating a 
 
 ## Try the demo
 
-The published image bundles a TEI Publisher v10 instance, the `reconcile` profile, and the
+The published image bundles a TEI Publisher v11 instance (11.0.2), the `reconcile` profile, and the
 patched `annotate` client, with sample data (a small corpus of Karl Barth's sermons and their
 person/place authority records) already loaded.
 
@@ -132,7 +132,7 @@ podman push ghcr.io/mpilhlt/tei-publisher-reconcile/tp-reconc-demo:<version>
 
 ## Forked & patched dependencies
 
-This project's client side, and a few of TEI Publisher v10's own building blocks, needed
+This project's client side, and a few of TEI Publisher v11's own building blocks, needed
 real fixes and new features (see each fork's commit history for details, they are listed
 below). None of these forks are vendored into this repository — see `.gitignore` — they're
 cloned locally as siblings of this repo for development; see `AGENTS.md`'s "References"

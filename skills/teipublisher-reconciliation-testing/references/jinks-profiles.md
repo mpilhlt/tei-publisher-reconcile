@@ -140,8 +140,8 @@ Authorization`) are already set centrally. So:
 `alias docker=podman`.
 
 ```bash
-# Canonical v10 command (HTTP 8080; pin :10.0.0 for reproducibility instead of :latest)
-podman run -d --name teipub -p 8080:8080 -v exist-data:/exist/data existdb/teipublisher:latest
+# Canonical v11 command (HTTP 8080; pin :11.0.2 for reproducibility instead of :latest)
+podman run -d --name teipub -p 8080:8080 -v exist-data:/exist/data existdb/teipublisher:11.0.2
 scripts/wait-ready.sh http://localhost:8080      # eXist boots ~30-90s
 
 podman logs -f teipub      # watch boot

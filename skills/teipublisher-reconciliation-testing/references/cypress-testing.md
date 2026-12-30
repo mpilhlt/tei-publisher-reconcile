@@ -1,6 +1,6 @@
 # Cypress testing harness (the project's native API tests)
 
-TEI Publisher v10 tests with **Cypress**, organised per profile. Your reconciliation tests belong
+TEI Publisher v11 tests with **Cypress**, organised per profile. Your reconciliation tests belong
 in `profiles/reconcile/test/cypress/e2e/api/reconcile.cy.js` (and the client tests, if any, under
 `profiles/annotate/test/cypress/e2e/gui/`). This is the same approach as the rest of the codebase,
 so prefer it over a bespoke curl harness for integration + schema conformance.

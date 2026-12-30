@@ -53,7 +53,8 @@ What it does (`up.sh` → `wait-ready.sh`):
 - If a container named `teipub` already exists (stopped or crashed), **starts it** (`podman start
   teipub`) — this is the common case, since the container is normally left around between sessions.
 - Otherwise creates a fresh one: `podman run -d --name teipub -p 8080:8080 -v exist-data:/exist/data
-  docker.io/existdb/teipublisher:10.0.0` — pinned to `10.0.0`, not `:latest`, for reproducibility.
+  docker.io/existdb/teipublisher:11.0.2` — pinned to `11.0.2`, not `:latest`, for reproducibility.
+  (This guide was originally written against `10.0.0`; the steps are the same on 11.0.2.)
   The named volume `exist-data` is what makes state (generated apps, uploaded profiles) durable
   across `up.sh` runs; omit `-v` yourself only if you deliberately want an ephemeral, always-clean DB.
 - Polls `http://localhost:8080/exist/apps/jinks/` (following redirects) until it returns HTTP 200,
@@ -63,7 +64,7 @@ Optional args: `up.sh [NAME] [HTTP_PORT] [IMAGE]` — e.g. `up.sh teipub 8080
 docker.io/existdb/teipublisher:latest` to track the latest image instead of the pin.
 
 **Rootless podman note:** this host has no `docker.io` short-name alias configured, so the image
-must be the fully-qualified `docker.io/existdb/teipublisher:10.0.0` — `up.sh` already defaults to
+must be the fully-qualified `docker.io/existdb/teipublisher:11.0.2` — `up.sh` already defaults to
 that; if you invoke podman directly instead, use the fully-qualified name or it'll fail to resolve.
 
 When it's done you should see:
@@ -319,6 +320,11 @@ the same way (defaults: `http://localhost:8080/exist/apps/jinks` / `tei` / `simp
   (`if ($node/@data-tei) then () else attribute data-tei {...}`), bumping the package to `6.1.1`,
   building a new `.xar` (`cd tei-publisher-lib && ant`), and installing it into the running
   container in place of the stock package:
+  > **Careful:** on 11.0.2 a `repo:install-and-deploy-from-db` alone does **not** displace the
+  > version the base image bundles — eXist caches the package it resolved for a module URI for the
+  > life of the JVM, so the stock build keeps winning and the "upgrade" is silently inert. Uninstall
+  > first (`repo:undeploy` then `repo:remove`, via the same ad-hoc runtime), then install. This is
+  > what `docker/entrypoint.js` does on every boot; see `docker/README.md`.
   ```bash
   curl -sS -u admin: -X PUT -H "Content-Type: application/octet-stream" \
     --data-binary @tei-publisher-lib/build/tei-publisher-lib.xar \
@@ -389,7 +395,7 @@ the same way (defaults: `http://localhost:8080/exist/apps/jinks` / `tei` / `simp
   same fix idempotently, so the test doesn't depend on this manual step having been run first — but a
   human clicking through the editor still needs it applied, since only the test runs the hook).
 - **Container image won't pull / "short-name resolution" error** — this host's rootless podman has
-  no `docker.io` alias; always use the fully-qualified `docker.io/existdb/teipublisher:10.0.0` (which
+  no `docker.io` alias; always use the fully-qualified `docker.io/existdb/teipublisher:11.0.2` (which
   is what `up.sh` already defaults to — only relevant if you invoke `podman run`/`pull` yourself).
 - **CORS failures from a browser client (testbench, OpenRefine, annotate editor)** — CORS is centralized,
   not per-route: the app echoes the request `Origin` only if it's in `config:origin-whitelist`

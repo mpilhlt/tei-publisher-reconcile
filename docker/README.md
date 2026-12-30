@@ -1,8 +1,9 @@
 # Reconciliation demo image
 
 A self-contained image with the `reconcile` profile, the patched `annotate` profile[^1], a
-self-hostable `tei-publisher-components` build, and patched `tei-publisher-lib` (`6.1.1`) and
-`roaster` (`1.13.3`) packages all baked in. `docker run` (or `podman run`) and it's up — no manual
+self-hostable `tei-publisher-components` build, and patched `tei-publisher-lib` (`6.2.0`) and
+`roaster` (`2.1.5`) packages all baked in. Those two **replace** the versions the base image
+bundles rather than being installed next to them — see the package-replacement notes below. `docker run` (or `podman run`) and it's up — no manual
 profile upload or `jinks create` steps. Currently published as
 `ghcr.io/mpilhlt/tei-publisher-reconcile/tp-reconc-demo:0.1.3` (and `:latest`).
 
@@ -16,9 +17,9 @@ From the repo root (needs `reconcile/`, `tei-publisher-jinks/`, and `tei-publish
 checked out as siblings, same as the rest of this project):
 
 ```bash
-# the roaster checkout must be on the 1.x backport branch - see below; the build itself refuses
-# a non-1.x checkout with an explicit error, so this is the only prerequisite left to remember
-git -C tei-publisher-roaster checkout fix/roaster-1.x-route-regex
+# the roaster checkout must be on the 2.x branch - see below; the build itself refuses
+# any other checkout with an explicit error, so this is the only prerequisite left to remember
+git -C tei-publisher-roaster checkout feature/reconcile
 
 # a build whose gate results are cited anywhere must carry the date and commit it was built from
 LABEL="$(date +%Y-%m-%d)-$(git rev-parse --short HEAD)"
@@ -43,18 +44,20 @@ image before recording a gate run for that tag.
 Two build prerequisites worth knowing (both surfaced in Dec 2026, when a fresh build started
 failing on a checkout that had previously built fine):
 
-- **The roaster checkout must be on `fix/roaster-1.x-route-regex`**, not on `feature/reconcile`
-  (the image build fails fast, naming the branch, if the checkout's version is not 1.13.x).
-  That branch is tag `v1.13.1` plus the route-regex anchoring fix (upstream's #122 fix, which
-  upstream itself only released in 2.1.1) and upstream's regression tests, plus a
-  `body:content-type` fix (accept `+json`/`+xml` structured syntax suffix request media types,
-  RFC 6839, for a route declaring `application/json`/`application/xml` — needed so a client can
-  mirror the negotiated `application/reconciliation.v1+json` response type in its own
-  `Content-Type`), version-bumped to `1.13.3`. The 2.x line cannot be used here: base10 — both in
-  `tei-publisher-jinks` and in the `existdb/teipublisher:10.0.0` image — declares
-  `roaster semver="1"`, which ends up in the generated app's own `expath-pkg.xml`, and roaster 2.0
-  has a breaking change in how form fields are delivered. `feature/reconcile` in the roaster fork
-  carries the same body fix for upstream 2.x, but that line still cannot be used here.
+- **The roaster checkout must be on `feature/reconcile` (2.1.5)**, not on the 1.x backport (the
+  image build fails fast, naming the branch, if the checkout's version is not 2.1.x). 2.x is where
+  upstream's own route-regex anchoring fix (#122) actually landed (2.1.1); that branch is upstream
+  `main` plus a `body:content-type` fix (accept `+json`/`+xml` structured syntax suffix request
+  media types, RFC 6839, for a route declaring `application/json`/`application/xml` — needed so a
+  client can mirror the negotiated `application/reconciliation.v1+json` response type in its own
+  `Content-Type`). The 1.x backport on `fix/roaster-1.x-route-regex` (1.13.3) carries the same two
+  fixes for deployments that still run 1.x, and every roaster change belongs on both branches.
+  Using 2.x needs one cooperating change: the `base10` profile bundled with the base image declares
+  `roaster semver="1"` (an EXPath SemVer range, `>=1.0.0 <2.0.0`), which ends up in the generated
+  app's own `expath-pkg.xml`, so `entrypoint.js` widens that declaration to
+  `semver-min 1 / semver-max 2` (matching upstream `tei-publisher-jinks` `base10`) before the app is
+  generated. 2.0's breaking change is that array-typed and repeating form fields are delivered as
+  arrays rather than scalars; the reconciliation and annotate suites cover it.
 - **All builder stages use `node:22-slim`**, not `node:20-slim`: the current `roaster` (and
   `jinks-cli`) dependency trees pull `undici` 8, which requires Node >= 22.19 (it uses zlib's
   zstd support) and crashes on Node 20 with `Cannot read properties of undefined (reading 'bind')`
@@ -67,10 +70,39 @@ are fast.
 If `podman build` fails with `short-name "..." did not resolve to an alias and no
 containers-registries.conf(5) was found`: your podman has no `docker.io` entry in its
 unqualified-search-registries, and this Dockerfile already uses fully-qualified image names
-(`docker.io/library/node:22-slim`, `docker.io/existdb/teipublisher:10.0.0`, ...) specifically to
+(`docker.io/library/node:22-slim`, `docker.io/existdb/teipublisher:11.0.2`, ...) specifically to
 avoid depending on that config — if you still hit this on an older checkout, `git pull` to pick up
 that fix, or add `unqualified-search-registries = ["docker.io"]` to
 `/etc/containers/registries.conf` / `~/.config/containers/registries.conf` yourself.
+
+### Replacing a package the base image already ships
+
+Installing our `roaster`/`tei-publisher-lib` builds *next to* the ones the base image bundles is
+not an upgrade, and the failure mode is silent. eXist resolves an imported module URI to one
+installed package and caches that resolution for the life of the JVM; the bundled version wins.
+Verified on 11.0.2: roaster 2.1.5 could be installed and deployed, satisfying the app's
+`semver-min 1 / semver-max 2` range, while the app kept running the bundled 1.13.1 — visible only
+through 1.13.1's unanchored route regex (`/api/reconcile/v0.2` answered with the manifest instead of
+404ing).
+
+`entrypoint.js` therefore uninstalls the bundled package first (`repo:undeploy` then `repo:remove`),
+installs its own build via `repo:install-and-deploy-from-db`, and logs the package versions that
+end up in `/exist/data/expathrepo`:
+
+```
+[entrypoint] uninstalled the previously installed roaster-1.13.1
+[entrypoint] installed roaster 2.1.5 as the only installed version
+[entrypoint] uninstalled the previously installed tei-publisher-lib-6.1.2
+[entrypoint] installed tei-publisher-lib 6.2.0 as the only installed version
+[entrypoint] package versions in /exist/data/expathrepo: roaster-2.1.5, tei-publisher-lib-6.2.0
+```
+
+If those lines name older versions than the Dockerfile, the replacement did not happen. It must run
+before anything compiles one of the app's API modules, which is why it happens first in `main()`.
+`/exist/autodeploy` is **not** an alternative: it dedupes purely by package ID ("Application package
+... already installed. Skipping."), so it never compares versions. `reconcile.cy.js` has a
+regression test for the observable half — a path that merely *starts* with a declared route must not
+be answered by it.
 
 ## Run
 
@@ -128,7 +160,7 @@ still reach an app on a persisted volume without a full re-init).
 
 ## Why a custom entrypoint at all
 
-The base image (`existdb/teipublisher:10.0.0`) has no shell and no coreutils. Likewise, everything
+The base image (`existdb/teipublisher:11.0.2`) has no shell and no coreutils. Likewise, everything
 here (`entrypoint.js`, jinks-cli) runs as plain Node scripts invoked directly
 (`node /path/to/script.js`), never relying on a shebang or shell resolution — Node itself was
 copied in from a normal `node:20-slim` image. See `entrypoint.js`'s own header comment for the
@@ -190,8 +222,8 @@ base `existdb/teipublisher` image kept) — surfaced four more real bugs, all no
   `/sermons/27004.xml?template=annotate-tei.html&odd=annotations&view=single`) reproduces it —
   500s on an unpatched `tei-publisher-lib`, because `model:map()` unconditionally re-added a
   `data-tei` tracking attribute even onto nodes that already carried one. This project's
-  `tei-publisher-lib` checkout already carries the fix (bumped to `6.1.1`, see the
-  `tei_publisher_lib_data_tei_fix` project memory) but the image never baked it in — only the dev
+  `tei-publisher-lib` checkout already carried the fix (bumped to `6.1.1` at the time, `6.2.0`
+  today, see the `tei_publisher_lib_data_tei_fix` project memory) but the image never baked it in — only the dev
   container had it manually installed, which a full cache wipe erases. First attempt: a
   `lib-builder` Dockerfile stage building the `.xar` and dropping it into `/exist/autodeploy/`,
   eXist's own "install this at startup" convention — **this alone turned out not to be enough**:
@@ -273,10 +305,11 @@ base `existdb/teipublisher` image kept) — surfaced four more real bugs, all no
   matches that route** instead of 404ing — `router:create-regex` in the bundled `roaster` package
   built path-matching regexes anchored only at the start, never the end (upstream issue
   eeditiones/roaster#122). This project's `tei-publisher-roaster` checkout already carries the fix
-  (now built from `fix/roaster-1.x-route-regex`, i.e. `1.13.3`; see the build notes above), but —
-  same class of bug as the `tei-publisher-lib` one above — the image
-  never actually baked it in. Fixed identically: a `roaster-builder` Dockerfile stage plus
-  `entrypoint.js`'s `installRoaster()`, called right after `installTeiPublisherLib()`.
+  (now built from `feature/reconcile`, i.e. `2.1.5`; see the build notes above), but — same class
+  of bug as the `tei-publisher-lib` one above — the image never actually ran it. Fixed identically:
+  a `roaster-builder` Dockerfile stage plus `entrypoint.js`'s package replacement. (The first
+  attempt still did not take effect, because installing the new .xar *next to* the bundled one is
+  silently inert — see the package-replacement note below.)
 
 All were re-verified together against a fully fresh `podman build` + `podman run` (no reused
 layers beyond the base image, no persisted volume): i18n resources serve real translations, the
@@ -340,11 +373,36 @@ Verified against the fresh image (`tp-reconc-demo:merge-test`, container on a cl
   unrelated to the merge and reproducible without it.
 - `cors-check.sh` green, and `GET /api/reconcile/v0.2` (and any other path merely *starting* with a
   declared route) now falls through to the app's normal 404 page instead of returning the manifest,
-  confirming the roaster 1.13.3 backport is live.
+  confirming the patched roaster is live.
 - Local testbench 0.2 and 1.0: manifest loads, Match/Reconcile returns schema-validated results, and
   on 1.0 the Suggest, Preview (real entity preview incl. the portrait thumbnail) and Extend tabs all
   work against the endpoint. Screenshots + captured text are in
   `reconcile/doc/testbench-runs/{0.2,1.0}/*merge-2026-12-30*`.
+
+### Current image: TEI Publisher 11.0.2, roaster 2.1.5
+
+`tp-reconc-demo:2026-12-30-v11` — built on `existdb/teipublisher:11.0.2`, with the bundled
+`tei-publisher-lib` 6.1.2 / `roaster` 1.13.1 replaced by 6.2.0 / 2.1.5 (see the package-replacement
+note above), then verified from a fresh container on a clean volume:
+
+- Boot log ends with `package versions in /exist/data/expathrepo: roaster-2.1.5,
+  tei-publisher-lib-6.2.0`, app created, `annotations.odd` restored, ODDs recompiled (HTTP 200).
+  A plain `podman restart` of the same container takes the skip paths (`already the only installed
+  version`, `base10 already declares`, `app's expath-pkg.xml already admits`) and stays green.
+- XQSuite: all suites pass. Cypress API: 70/70. Cypress GUI (`annotate-reconciliation`): 6/6 (its
+  known cold-run flake lost one assertion on the first run after the container started; the rerun
+  was clean). `cors-check.sh`: green.
+- `GET /api/reconcile/v0.2`, `/api/reconcilexx` and `/api/reconcile/nonexistent/xyz` all fall
+  through to the app's normal error page instead of answering with the manifest (route regex
+  anchored — i.e. roaster 2.1.5's code really is the one running), while `/api/reconcile` and
+  `/api/reconcile/` still answer, and an `application/reconciliation.v1+json` request `Content-Type`
+  is accepted.
+- Both local testbenches (1.0 and 0.2) pass; screenshots in
+  `reconcile/doc/testbench-runs/{0.2,1.0}/2026-12-30-v11-*` and captured text in
+  `reconcile/doc/testbench-runs/result-2026-12-30-v11.txt`.
+- Still green after `jinks update tp-reconc --reinstall` plus a container restart (no reliance on
+  first-boot state), with the restored `annotations.odd` intact (26 `annotation` classes in
+  `/api/parts`).
 
 One more log line is expected and **not** a bug: `pb-login`'s own `_checkLogin` component
 (`tei-publisher-components/src/pb-login.js`) issues an unauthenticated status-check POST to

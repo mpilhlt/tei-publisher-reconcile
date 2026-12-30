@@ -1,13 +1,17 @@
 #!/usr/local/bin/node
 // entrypoint.js — container entrypoint for the reconciliation demo image.
 //
-// The base image (existdb/teipublisher:10.0.0) has no shell and no coreutils (confirmed
+// The base image (existdb/teipublisher:11.0.2) has no shell and no coreutils (confirmed
 // empirically: no /bin/sh, no cat/ls/which) — it is Java + eXist only. Everything this
 // container needs beyond that (jinks-cli, this orchestration) is supplied by copying a real
 // Node.js binary in at build time (see ../Dockerfile) and never relying on shell/env
 // resolution anywhere - every subprocess is spawned as `node <script.js> ...` directly, not
 // via a shebang.
 //
+// On every boot, before anything else:
+//   - replace the base image's bundled tei-publisher-lib/roaster packages with the pinned builds
+//     this image carries (uninstall the bundled ones first - see replacePackage() for why simply
+//     installing ours next to them is silently ineffective)
 // On first boot (detected by asking the app's own manifest route whether it exists yet):
 //   1. upload the reconcile profile source tree to the Jinks server's own profile registry
 //   2. upload the (already-patched-in-the-image) annotate profile source tree the same way
@@ -108,17 +112,59 @@ async function runXQuery(query) {
   return text;
 }
 
-// The base image already ships tei-publisher-lib-6.0.2 as an installed package. eXist's
-// /exist/autodeploy/ scan dedupes purely by package ID ("Application package ... already
-// installed. Skipping.") - it does NOT compare versions, so simply dropping our patched 6.1.1
-// xar into autodeploy silently loses to the stock 6.0.2 and the XQDY0025 bug
-// (tei_publisher_lib_data_tei_fix project memory) stays live. repo:install-and-deploy-from-db
-// *does* perform a real version-aware upgrade - this is the exact, proven-working procedure
-// documented in README_TEST_CONTAINER.md, just automated here instead of run by hand.
-async function installTeiPublisherLib() {
-  const xarPath = '/opt/app/tei-publisher-lib-6.1.1.xar';
+// The base image ships its own builds of tei-publisher-lib (6.1.2 in 11.0.2) and roaster (1.13.1).
+// Installing our builds *next to* them is not an upgrade: eXist resolves an imported module URI
+// against the installed packages, caches that resolution for the life of the JVM, and keeps using
+// the bundled package. Verified on 11.0.2: roaster 2.1.5 could be installed and deployed
+// successfully, and the app still ran 1.13.1's code - its route regex is unanchored, so
+// /api/reconcile/v0.2 kept answering with the manifest instead of 404. `repo:install-and-deploy-
+// from-db` alone does not displace the bundled package either. Uninstalling the bundled package
+// first (repo:undeploy + repo:remove, the documented uninstall sequence) leaves ours as the only
+// installed version, which is what module resolution then finds.
+//
+// /exist/autodeploy is not an alternative: it dedupes purely by package ID ("Application package
+// ... already installed. Skipping."), i.e. it never compares versions, so dropping a newer .xar
+// there silently loses to the stock build.
+//
+// Both replacements must run *before* the first request that compiles one of the app's API modules
+// (see main()) - the cached resolution cannot be changed afterwards without restarting eXist.
+async function replacePackage({ uri, xarPath, dbPath, label, pkgPrefix }) {
+  const expectedDir = path.basename(xarPath, '.xar');
+  const installedDirs = async () =>
+    (await readdir('/exist/data/expathrepo'))
+      .filter(name => name.startsWith(pkgPrefix))
+      .sort();
+  const installedPackages = async () =>
+    (await runXQuery(`
+      import module namespace repo="http://exist-db.org/xquery/repo";
+      string-join(repo:list(), codepoints-to-string(10))
+    `))
+      .split('\n')
+      .map(pkg => pkg.trim())
+      .filter(Boolean);
+
+  // Restart of a container that already ran this: ours is the only installed version, nothing to
+  // do. Keeps a restart from churning the package (and from briefly leaving it uninstalled).
+  const dirs = await installedDirs();
+  if (dirs.length === 1 && dirs[0] === expectedDir && (await installedPackages()).includes(uri)) {
+    log(`${label} is already the only installed version (${expectedDir}) - nothing to replace`);
+    return;
+  }
+
+  if ((await installedPackages()).includes(uri)) {
+    const previous = await installedDirs();
+    await runXQuery(`
+      import module namespace repo="http://exist-db.org/xquery/repo";
+      (try { repo:undeploy("${uri}") } catch * { () },
+       repo:remove("${uri}"))
+    `);
+    if ((await installedPackages()).includes(uri)) {
+      throw new Error(`Failed to uninstall the previously installed ${label}`);
+    }
+    log(`uninstalled the previously installed ${previous.join(', ') || label}`);
+  }
+
   const xar = await readFile(xarPath);
-  const dbPath = '/db/tei-publisher-lib-6.1.1.xar';
   const put = await fetch(`${BASE}/exist/rest${dbPath}`, {
     method: 'PUT',
     headers: {
@@ -128,38 +174,99 @@ async function installTeiPublisherLib() {
     body: xar,
   });
   if (![200, 201].includes(put.status)) {
-    throw new Error(`Failed to upload tei-publisher-lib.xar: HTTP ${put.status}`);
+    throw new Error(`Failed to upload ${path.basename(xarPath)}: HTTP ${put.status}`);
   }
   await runXQuery(`
     import module namespace repo="http://exist-db.org/xquery/repo";
     repo:install-and-deploy-from-db("${dbPath}")
   `);
-  log('installed tei-publisher-lib 6.1.1 (upgrading the stock 6.0.2)');
+  log(`installed ${label} as the only installed version`);
 }
 
-// Same version-aware-upgrade rationale and mechanism as installTeiPublisherLib() above,
-// for the base image's own bundled roaster (fixes eeditiones/roaster#122's unanchored
-// route-matching regex - see roaster_route_regex_and_caching project memory).
-async function installRoaster() {
-  const xarPath = '/opt/app/roaster-1.13.3.xar';
-  const xar = await readFile(xarPath);
-  const dbPath = '/db/roaster-1.13.3.xar';
-  const put = await fetch(`${BASE}/exist/rest${dbPath}`, {
+// Cheap provenance line: the package directories under eXist's expath storage are what module
+// resolution actually sees, so logging them makes an inert "upgrade" obvious in the boot log.
+async function logInstalledPackages() {
+  const dirs = await readdir('/exist/data/expathrepo');
+  const relevant = dirs
+    .filter(name => name.startsWith('roaster-') || name.startsWith('tei-publisher-lib-'))
+    .sort();
+  log(`package versions in /exist/data/expathrepo: ${relevant.join(', ') || '(none)'}`);
+}
+
+// A generated app inherits its EXPath package dependencies from base10's profile manifest, and the
+// base10 bundled with this image still declares `roaster semver="1"` (a 1.x range). This image
+// installs roaster 2.1.5, which that declaration excludes, so widen it to `semver-min 1 /
+// semver-max 2` - the same declaration upstream's tei-publisher-jinks `base10` carries - in the
+// Jinks-registered profile (what generation actually reads), before any app is created or updated.
+// `semver-max="2"` behaves as "2.x allowed": verified that a generated app declaring that range
+// accepts the 2.1.5 package (2.1.5 was installed and deployed successfully).
+async function widenBase10RoasterDependency() {
+  const url = `${BASE}/exist/rest/db/apps/jinks/profiles/base10/config.json`;
+  const res = await fetch(url, { headers: { Authorization: basicAuthHeader(ADMIN_USER, ADMIN_PASS) } });
+  if (!res.ok) {
+    throw new Error(`Failed to read base10's config.json: HTTP ${res.status}`);
+  }
+  const config = await res.json();
+  const deps = config?.pkg?.dependencies;
+  if (!Array.isArray(deps)) {
+    throw new Error("base10's config.json has no pkg.dependencies array");
+  }
+  const roaster = deps.find((dep) => dep && dep.package === 'http://e-editiones.org/roaster');
+  if (!roaster) {
+    throw new Error("base10's config.json declares no roaster dependency");
+  }
+  if (roaster['semver-min'] === '1' && roaster['semver-max'] === '2' && !('semver' in roaster)) {
+    log('base10 already declares roaster 1-2 - nothing to widen');
+    return;
+  }
+  delete roaster.semver;
+  roaster['semver-min'] = '1';
+  roaster['semver-max'] = '2';
+  const put = await fetch(url, {
     method: 'PUT',
     headers: {
-      'Content-Type': 'application/octet-stream',
+      'Content-Type': 'application/json',
       Authorization: basicAuthHeader(ADMIN_USER, ADMIN_PASS),
     },
-    body: xar,
+    body: JSON.stringify(config, null, 4),
   });
   if (![200, 201].includes(put.status)) {
-    throw new Error(`Failed to upload roaster.xar: HTTP ${put.status}`);
+    throw new Error(`Failed to widen base10's roaster dependency: HTTP ${put.status}`);
   }
-  await runXQuery(`
-    import module namespace repo="http://exist-db.org/xquery/repo";
-    repo:install-and-deploy-from-db("${dbPath}")
-  `);
-  log('installed roaster 1.13.3 (upgrading the stock 1.11.0)');
+  log("widened base10's roaster dependency to 1-2, so roaster 2.x is allowed");
+}
+
+// The app generated by an *older* build of this image still carries the 1.x-only roaster
+// dependency in its own expath-pkg.xml (generated once, at creation). Widening base10 does not
+// retroactively change it, so rewrite the declaration in place when it is still the narrow one.
+// Deliberately surgical: this is a generated file, and only the roaster dependency is touched.
+async function ensureAppRoasterDependency() {
+  const path = `/exist/rest/db/apps/${APP_ABBREV}/expath-pkg.xml`;
+  const res = await fetch(`${BASE}${path}`, { headers: { Authorization: basicAuthHeader(ADMIN_USER, ADMIN_PASS) } });
+  if (!res.ok) {
+    throw new Error(`Failed to read the app's expath-pkg.xml: HTTP ${res.status}`);
+  }
+  const xml = await res.text();
+  const patched = xml.replace(
+    /(<dependency\s+package="http:\/\/e-editiones\.org\/roaster")\s+semver="1"(\s*\/?>)/,
+    '$1 semver-min="1" semver-max="2"$2'
+  );
+  if (patched === xml) {
+    log("app's expath-pkg.xml already admits roaster 2.x (or declares no roaster dependency)");
+    return;
+  }
+  const put = await fetch(`${BASE}${path}`, {
+    method: 'PUT',
+    headers: {
+      'Content-Type': 'application/xml',
+      Authorization: basicAuthHeader(ADMIN_USER, ADMIN_PASS),
+    },
+    body: patched,
+  });
+  if (![200, 201].includes(put.status)) {
+    throw new Error(`Failed to widen the app's roaster dependency: HTTP ${put.status}`);
+  }
+  log("widened the app's own expath-pkg.xml roaster dependency to 1-2");
 }
 
 const CONTENT_TYPES = {
@@ -316,9 +423,10 @@ async function createApp() {
   log(`created app "${APP_ABBREV}"`);
 }
 
-// Jinks-server-side gap (confirmed on existdb/teipublisher:10.0.0, independent of app
-// config/extends order or which profiles are included - reproduced with jinntap removed
-// entirely and with "annotate" moved first in `extends`): a profile's own
+// Jinks-server-side gap (confirmed on existdb/teipublisher:10.0.0 and 11.0.2, independent of
+// app config/extends order or which profiles are included - reproduced with jinntap removed
+// entirely and with "annotate" moved first in `extends`; the same hook also runs on
+// `jinks update --reinstall`, so this is called on every boot, see below): a profile's own
 // `resources/odd/<name>.odd` is NOT copied verbatim by the generic per-profile file copy
 // when that same name is also declared in the profile's `config.json` "odds" list. Instead,
 // base10's own post-generation hook (`teip:custom-odd-install` in its `setup.xql`) treats any
@@ -344,7 +452,7 @@ async function restoreAnnotationsOdd() {
   if (![200, 201].includes(res.status)) {
     throw new Error(`Failed to restore annotations.odd: HTTP ${res.status}`);
   }
-  log('restored annotate\'s annotations.odd (base10 stubs it blank on app creation)');
+  log('restored annotate\'s annotations.odd (base10 stubs it blank on creation and on update --reinstall)');
 }
 
 // Applied on every boot, not just first boot, so restarting the container with a different
@@ -400,6 +508,29 @@ async function main() {
 
   await waitReady();
 
+  // Replace the base image's bundled builds *first*: eXist caches the package it resolved for a
+  // module URI for the life of the JVM, so this has to happen before any request compiles one of
+  // the app's API modules (isAppInitialized() below, and every /api/... request after it).
+  await replacePackage({
+    uri: 'http://e-editiones.org/roaster',
+    xarPath: '/opt/app/roaster-2.1.5.xar',
+    dbPath: '/db/roaster-2.1.5.xar',
+    label: 'roaster 2.1.5',
+    pkgPrefix: 'roaster-',
+  });
+  await replacePackage({
+    uri: 'http://existsolutions.com/apps/tei-publisher-lib',
+    xarPath: '/opt/app/tei-publisher-lib-6.2.0.xar',
+    dbPath: '/db/tei-publisher-lib-6.2.0.xar',
+    label: 'tei-publisher-lib 6.2.0',
+    pkgPrefix: 'tei-publisher-lib-',
+  });
+  await logInstalledPackages();
+
+  // Must happen before the app is generated: base10's manifest is what every generated app's
+  // expath-pkg.xml inherits its dependencies from.
+  await widenBase10RoasterDependency();
+
   if (!(await isAppInitialized())) {
     log(`"${APP_ABBREV}" not found - running first-boot setup...`);
     await deployProfileTree('/opt/profiles/reconcile', 'reconcile');
@@ -408,17 +539,25 @@ async function main() {
     // features.forms.enabled flag that otherwise silently disables fore.js/fore.css loading.
     await deployProfileTree('/opt/profiles/forms', 'forms');
     await createApp();
-    await restoreAnnotationsOdd();
   } else {
     log(`"${APP_ABBREV}" already exists - skipping first-boot setup.`);
   }
 
+  // Restore the ODD on *every* boot, not just first-boot: `jinks update <app> --reinstall` (the
+  // deterministic, non-interactive way to regenerate the app) re-runs the same post-generation
+  // hook and stamps the blank starter ODD over it again - confirmed on TEI Publisher 11.0.2, where
+  // the file dropped from 10 KB of elementSpecs to a 1.3 KB stub and every `annotation ... authority`
+  // cssClass disappeared from /api/parts output, i.e. the editor silently lost all entity markup.
+  // It runs before the ODD recompile below so the restored file is what gets compiled.
+  await restoreAnnotationsOdd();
+  await ensureAppRoasterDependency();
+
   // Run on every boot, not just first-boot: on a persisted volume, an app created by an older
   // build of this image could still be bound to the stock (buggy) tei-publisher-lib, and a
   // package upgrade alone does not retroactively fix already-compiled transform/*.xql files -
-  // recompiling ODDs every boot is what actually makes an upgrade take effect.
-  await installTeiPublisherLib();
-  await installRoaster();
+  // recompiling ODDs every boot is what actually makes an upgrade take effect. (The packages
+  // themselves were already replaced at the top of main(), before anything could cache a
+  // resolution to the bundled versions.)
   // /api/odd is gated by x-constraints (roaster's auth.xql: authenticated-but-not-yet-
   // authorized reads as a plain 401 "Access denied", same shape as a bad password) checked
   // against the app-user's group membership - immediately after `jinks create` returns, that

@@ -3,7 +3,7 @@
 # project memory) + a self-hostable tei-publisher-components build + patched tei-publisher-lib
 # and roaster packages, all baked in.
 #
-# The base image (existdb/teipublisher:10.0.0) has NO shell and NO coreutils - confirmed
+# The base image (existdb/teipublisher:11.0.2) has NO shell and NO coreutils - confirmed
 # empirically (no /bin/sh, no cat/ls/which, java only). Every stage below that needs a real
 # shell/toolchain (npm installs, rollup builds) runs in a *separate*, normal Debian-based node
 # image; only static, already-built artifacts get copied into the final stage. The final
@@ -38,46 +38,57 @@ RUN npm run build:production
 
 # --- Stage: install jinks-cli globally, in an environment with a real shell/npm -----------
 FROM docker.io/library/node:22-slim AS jinks-cli-builder
-# Pinned to the version confirmed working throughout this project's development.
-RUN npm install -g @teipublisher/jinks-cli@2.4.0 --prefix /opt/jinks-cli
+# Pinned to the newest release before this base image's jinks (2.6.0, 2026-09-06); both the
+# `create`/`update` calls the entrypoint makes and the profile boilerplate it writes are
+# client-side, so this needs to match the server's HTTP API rather than its own version.
+RUN npm install -g @teipublisher/jinks-cli@2.6.0 --prefix /opt/jinks-cli
 
-# --- Stage: build the patched roaster .xar -------------------------------------------------
-# The base image's own bundled roaster (1.11.0) has an unanchored route-matching regex
-# (eeditiones/roaster#122): any path merely starting with a declared route matches it, e.g.
-# GET /api/reconcile/v0.2 wrongly matches the bare /api/reconcile route and returns its
-# manifest instead of 404. Upstream fixed this in 2.1.1, but the 2.x line cannot be used here:
-# base10 (both in tei-publisher-jinks and in this base image) declares `roaster semver="1"`,
-# which lands in the app's own expath-pkg.xml, and roaster 2.0 has a breaking change in how
-# form fields are delivered. So `tei-publisher-roaster` must be checked out on the
-# `fix/roaster-1.x-route-regex` branch (tag v1.13.1 + the same anchoring fix + upstream's
-# regression tests + the structured-syntax-suffix request media type fix, version 1.13.3) when
-# building this image - build the .xar here, installed the same version-aware way as
-# tei-publisher-lib below (see roaster_route_regex_and_caching project memory).
+# --- Stage: build the roaster .xar ---------------------------------------------------------
+# This image installs roaster from this repo's fork instead of taking the 1.13.1 bundled with the
+# base image, because two fixes are missing from it:
+#   - route matching: the bundled roaster has an unanchored route regex (eeditiones/roaster#122),
+#     so any path merely starting with a declared route matches it - GET /api/reconcile/v0.2
+#     answered with the bare /api/reconcile route's manifest instead of 404. Fixed upstream in
+#     2.1.1.
+#   - body:content-type must accept a +json/+xml structured syntax suffix (RFC 6839) request
+#     media type for a route declaring application/json or application/xml, so a client may mirror
+#     the negotiated representation type (application/reconciliation.v1+json, per the spec's
+#     "Version Negotiation") in its own Content-Type instead of being rejected with 400. Not
+#     upstream: the fork's `feature/reconcile` branch (2.1.5) carries it, and so does the 1.13.3
+#     backport on `fix/roaster-1.x-route-regex`.
+# This image uses the **2.x** line: it is where upstream's fixes actually land, and the app-level
+# dependency that used to exclude it (`roaster semver="1"` in base10's profile manifest, which is
+# what expath-pkg.tpl.xml writes into every generated app) is widened to `semver-min 1 /
+# semver-max 2` by entrypoint.js - the same declaration upstream's tei-publisher-jinks `base10`
+# carries. 2.0's breaking change is that array-typed and repeating form fields are now delivered
+# as arrays rather than scalars; the reconciliation and annotate routes are verified against it by
+# the Cypress suites in this repo.
 #
-# 1.13.3 additionally makes body:content-type accept a +json/+xml structured syntax suffix
-# (RFC 6839) request media type for a route declaring application/json or application/xml, so a
-# client may mirror the negotiated representation type -- application/reconciliation.v1+json, per
-# the reconciliation spec's "Version Negotiation" -- in its own Content-Type instead of being
-# rejected with 400. The same fix is on the fork's feature/reconcile branch (2.x) for upstream;
-# only the 1.x backport is needed here, so building this image requires
-# `git -C tei-publisher-roaster checkout fix/roaster-1.x-route-regex` first.
+# Declaring a range that *admits* 2.1.5 is necessary but not sufficient: eXist resolves an imported
+# module URI against the installed packages, caches that for the life of the JVM, and keeps using
+# the base image's bundled 1.13.1 when it is installed alongside (verified on 11.0.2 - the app kept
+# running 1.13.1's unanchored route regex with 2.1.5 installed, deployed and satisfying the
+# dependency range). entrypoint.js therefore *uninstalls* the bundled package (repo:undeploy +
+# repo:remove) before installing this build, so 2.1.5 is the only installed roaster; the boot log
+# prints the package versions it ends up with.
 FROM docker.io/library/node:22-slim AS roaster-builder
 WORKDIR /src
 COPY tei-publisher-roaster/package.json tei-publisher-roaster/package-lock.json ./
-# Fail fast -- and explain -- when the checkout is not the 1.x backport branch. The .xar is
-# version-pinned below, so a 2.x checkout would otherwise only surface as a missing dist/ file
+# Fail fast -- and explain -- when the checkout is not the expected branch. The .xar is
+# version-pinned below, so a wrong checkout would otherwise only surface as a missing dist/ file
 # after the whole (slow) build.
-RUN node -e 'const v = require("./package.json").version; if (!/^1\.13\./.test(v)) { console.error("\nERROR: tei-publisher-roaster is at version " + v + ", but this image needs the 1.x backport (1.13.x).\nCheck it out on the right branch and rebuild:\n    git -C tei-publisher-roaster checkout fix/roaster-1.x-route-regex\nbase10 declares roaster semver=\"1\", and 2.x broke how form fields are delivered.\n"); process.exit(1) }'
+RUN node -e 'const v = require("./package.json").version; if (!/^2\.1\./.test(v)) { console.error("\nERROR: tei-publisher-roaster is at version " + v + ", but this image installs 2.1.5.\nCheck it out on the right branch and rebuild:\n    git -C tei-publisher-roaster checkout feature/reconcile\n"); process.exit(1) }'
 RUN npm install
 COPY tei-publisher-roaster/ ./
 RUN npm run build
 
 # --- Stage: build the patched tei-publisher-lib .xar --------------------------------------
-# The base image's own bundled tei-publisher-lib crashes the annotate view with
-# `err:XQDY0025: element has more than one attribute 'data-tei'` (model:map() unconditionally
-# wrote that attribute even when one already existed). This local checkout carries the fix
-# (bumped to 6.1.1) - rebuild the .xar here rather than assume a pre-built one exists (it's a
-# gitignored build artifact, not something to commit).
+# 11.0.2 bundles tei-publisher-lib 6.1.2; this image deliberately replaces it with this local
+# checkout (6.2.0), the version the reconcile/annotate profiles are developed and verified
+# against. It also carries the fix for `err:XQDY0025: element has more than one attribute
+# 'data-tei'` (model:map() unconditionally wrote that attribute even when one already existed),
+# which crashed the annotate view on the stock library. Rebuild the .xar here rather than assume
+# a pre-built one exists (it's a gitignored build artifact, not something to commit).
 FROM docker.io/library/debian:bookworm-slim AS lib-builder
 RUN apt-get update && apt-get install -y --no-install-recommends ant default-jre-headless && rm -rf /var/lib/apt/lists/*
 WORKDIR /src
@@ -85,27 +96,28 @@ COPY tei-publisher-lib/ ./
 RUN ant xar
 
 # --- Final stage ----------------------------------------------------------------------------
-# Fully-qualified (not the short "existdb/teipublisher:10.0.0"): rootless podman on hosts with
+# Fully-qualified (not the short "existdb/teipublisher:11.0.2"): rootless podman on hosts with
 # no containers-registries.conf / no docker.io unqualified-search-registries entry refuses to
 # guess the registry for short names and fails the build outright. Same fix already applied to
 # skills/teipublisher-reconciliation-testing/scripts/up.sh - see the local_env_node_podman
 # project memory.
-FROM docker.io/existdb/teipublisher:10.0.0
+FROM docker.io/existdb/teipublisher:11.0.2
 
 # Bring in a real Node.js runtime - copy the whole /usr/local tree (not just the `node`
 # binary) so npm's own supporting files come along too. Confirmed empirically to run
 # correctly against this base image's glibc (docker/README.md documents the test).
 COPY --from=nodesrc /usr/local /usr/local
 
-# NOT dropped into /exist/autodeploy/: confirmed empirically that this base image already
-# bundles tei-publisher-lib-6.0.2 as an already-installed package, and eXist's autodeploy scan
-# dedupes by package ID alone ("Application package ... already installed. Skipping.") - it does
-# NOT compare versions, so our 6.1.1 silently loses and the XQDY0025 bug stays live. Instead,
-# entrypoint.js explicitly PUTs this file to /db and calls repo:install-and-deploy-from-db,
-# which *does* perform a real version-aware upgrade install (the exact, proven-working procedure
-# documented in README_TEST_CONTAINER.md).
-COPY --from=lib-builder /src/build/tei-publisher-lib.xar /opt/app/tei-publisher-lib-6.1.1.xar
-COPY --from=roaster-builder /src/dist/roaster-1.13.3.xar /opt/app/roaster-1.13.3.xar
+# NOT dropped into /exist/autodeploy/: this base image already bundles tei-publisher-lib-6.1.2
+# and roaster-1.13.1 as installed packages, and eXist's autodeploy scan dedupes by package ID
+# alone ("Application package ... already installed. Skipping.") - it does NOT compare versions,
+# so ours would silently lose. On first boot entrypoint.js instead *uninstalls* the bundled
+# package (repo:undeploy + repo:remove) and PUTs this file to /db followed by
+# repo:install-and-deploy-from-db, so ours is the only installed version - merely installing it
+# next to the bundled one is silently inert, because eXist caches the package it resolved for a
+# module URI for the life of the JVM. See entrypoint.js's replacePackage() and docker/README.md.
+COPY --from=lib-builder /src/build/tei-publisher-lib.xar /opt/app/tei-publisher-lib-6.2.0.xar
+COPY --from=roaster-builder /src/dist/roaster-2.1.5.xar /opt/app/roaster-2.1.5.xar
 
 COPY --from=jinks-cli-builder /opt/jinks-cli /opt/jinks-cli
 COPY --from=components-builder /src/dist /opt/pb-components/dist

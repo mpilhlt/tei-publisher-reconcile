@@ -6,16 +6,69 @@ resolved** then — either because they need a decision from upstream, or becaus
 disproportionate to the risk right now.
 
 Everything here is a *known* gap, not an oversight: the runtime behavior and the conformance gates
-are green as of `2026-12-30`, last verified on the demo image
-`tp-reconc-demo:2026-12-30-a75c8cf` (XQSuite, Cypress API 68/68, GUI 6/6, CORS check, and both local
-testbenches — artifacts under `reconcile/doc/testbench-runs/`, labelled with that tag).
+are green as of `2026-12-30`, last verified on the demo image `tp-reconc-demo:2026-12-30-v11`
+(TEI Publisher **11.0.2**, roaster **2.1.5**; XQSuite, Cypress API 70/70, GUI 6/6, CORS check, and
+both local testbenches — artifacts under `reconcile/doc/testbench-runs/`, labelled with that tag).
+
+## Platform: TEI Publisher 11.0.2
+
+- **The demo image is now built on `existdb/teipublisher:11.0.2`** (was `10.0.0`). That image ships
+  jinks 11.0.2, `base10` 1.1.0, jinks-templates 1.4.2, roaster 1.13.1 and `tei-publisher-lib` 6.1.2;
+  this image replaces the latter two with the fork's roaster **2.1.5** and `tei-publisher-lib`
+  **6.2.0**. `jinks-cli` moved from 2.4.0 to **2.6.0** — it is a client of the Jinks server's HTTP
+  API, so it has to match jinks 11, not the other way round. Both `create` and `update --reinstall`
+  were exercised against 11.0.2 by hand.
+- **Replacing a package the image bundles means uninstalling it first.** eXist resolves an imported
+  module URI to one of the installed packages and caches that for the life of the JVM, so a newer
+  version installed *alongside* the bundled one is silently inert. That is what the roaster upgrade
+  initially looked like: 2.1.5 was installed, deployed and satisfied the app's
+  `semver-min 1 / semver-max 2` range, while the app kept running 1.13.1 — observable only because
+  1.13.1's route regex is unanchored, so `/api/reconcile/v0.2` answered with the manifest instead of
+  "no such route". `docker/entrypoint.js` now does `repo:undeploy` + `repo:remove` for roaster and
+  `tei-publisher-lib` on every boot, installs its own build as the only installed version, and logs
+  the resulting package versions (`package versions in /exist/data/expathrepo: roaster-2.1.5,
+  tei-publisher-lib-6.2.0`). `reconcile.cy.js` has a regression test for the observable half: a path
+  that merely *starts* with a declared route must not be answered by it.
+- **Roaster moved from the 1.x backport to the 2.x line** (`feature/reconcile`, 2.1.5), which is
+  where upstream's route-anchoring fix actually lives and which the widened app-level dependency now
+  admits. 2.0's one breaking change — array-typed and repeating form fields are delivered as arrays
+  rather than scalars — is covered by the reconciliation and annotate suites, both green. The 1.x
+  backport (1.13.3) is kept so the same fixes can reach 1.x deployments; see the roaster section.
+- **Nothing else functional had to change.** Beyond the package replacement above, no profile source
+  needed editing for the platform upgrade; the same XQSuite and GUI tests pass unchanged, and the
+  Cypress API count grew from 68 to 70 only because of regression tests added along the way.
+- **Three operational differences, all now handled:**
+  - `/exist/apps/jinks/` answers **302** (to `browse.html`) instead of 200, so readiness probes must
+    follow redirects.
+  - `jinks update <app> --reinstall` re-stubs `resources/odd/annotations.odd` with base10's blank
+    starter ODD, exactly as app *creation* does (10344 → 1324 bytes, and zero
+    `annotation … authority` cssClasses in `/api/parts` output). The entrypoint's restore ran on
+    first boot only, so a reinstalled app silently lost all entity markup; it now runs on every
+    boot, before the ODD recompile.
+  - The annotation toolbar needs ~1830 px for a single row (see the layout section below).
+- **The published images (`:0.1.3`, `:latest`) still contain the 10.0.0 build** and only move to
+  this one when a release is cut.
 
 ## Roaster: version floor and upstream
 
-- **The profile cannot require the roaster version it was developed against.** `base10`'s
-  `pkg.dependencies` pin roaster to `semver-min 1 / max 2`, which lands in the app's own
-  `expath-pkg.xml` as `semver="1"`, so a generated app may run roaster 1.11.0 while the
-  reconciliation profile may need 1.13.3.
+- **The profile cannot require the roaster version it was developed against.** `base10` pins
+  roaster to a 1.x *range*, and what lands in a generated app's own `expath-pkg.xml` depends on
+  the Jinks server that generates it, not on this profile:
+  - the `base10` shipped in the `existdb/teipublisher` images (both 10.0.0 and 11.0.2) declares just
+    `semver="1"`, i.e. the EXPath SemVer range `≥1.0.0 <2.0.0`;
+  - `tei-publisher-jinks`' own `base10` on `main` declares `semver-min 1` / `semver-max 2`.
+
+  Neither has a floor at 1.13.3, so a generated app may run roaster 1.11.0 while the
+  reconciliation profile may need 1.13.3. Tightening the declaration is not a portable fix either:
+  `semver-min`/`semver-max` support landed only in **jinks 11.x** (jinks `2d2b3c75`, first released
+  in 11.0.0; the `![[ ]]` conditional attributes it relies on in jinks-templates `e7e2ec6`, first in
+  1.4.0) and is silently dropped on a 10.x Jinks server. And EXPath SemVer is not an operator
+  syntax: probing `repo:install-and-deploy` against an installed 1.13.3, `"1"` (range), `"1.13"`
+  (x-range) and `"1.13.3"` (exact) all resolve, while `"1.13.2"`/`"1.99.0"` fail as expected and
+  `">=1.13.3"`, `">=1.13.3, <2"`, `">=1.13.3 <2"` are rejected outright ("Invalid SemVer … does not
+  match EXPath SemVer Regex"). So a floor is not expressible at all — which is why this image pins a
+  build by *replacing* the bundled package rather than by declaring one, and why the generated app's
+  own declaration only ever says `semver-min 1 / semver-max 2`.
   - This mattered less than expected: the variant media types are now declared in the OpenAPI
     `requestBody.content` (`application/reconciliation.v1+json`, `.v0.2+json`), and roaster's
     *format* mapping already understood `+json` back in 1.11.0 — only its *acceptance* check
@@ -23,11 +76,11 @@ testbenches — artifacts under `reconcile/doc/testbench-runs/`, labelled with t
     `Content-Type` correctly for **these** routes.
   - The generic roaster fix (RFC 6839 suffix matching in `body:content-type`) is what allows
     *any* client-chosen `+json` type on *any* route without enumerating it in a spec. It is on our
-    fork's `fix/roaster-1.x-route-regex` (1.13.3) and `feature/reconcile` (2.1.5).
-  - **Decision needed:** either pursue the generic fix upstream, or drop our two roaster branches
-    and rely on per-spec declarations (plus a documented roaster floor for those routes).
-- **No upstream pull request exists yet** for either roaster branch, although `feature/reconcile`
-  is described in the docs as "for upstream". Open PRs (or an issue referencing eeditiones/roaster
+    fork's `feature/reconcile` (2.1.5, what this image runs) and `fix/roaster-1.x-route-regex`
+    (1.13.3, the 1.x backport).
+  - **Decision needed:** pursue both branches upstream, or drop them and rely on per-spec
+    declarations (plus a documented roaster floor for those routes).
+- **No upstream pull request exists yet** for either roaster branch. Open PRs (or an issue referencing eeditiones/roaster
   #122 and the body/content-type behavior) before deleting the local branches, or expect the fix to
   be lost on the next rebase.
 
@@ -91,48 +144,67 @@ Not a reconciliation issue — found while recreating the documentation figures 
   the details panel (`fx-fore.edit-panel`) starts at ~1200 px and is 558 px wide, so the page lays
   out at ~1758 px regardless of the viewport. Below that width the page overflows horizontally
   (details panel clipped or pushed off-screen); the editor is only usable on very wide screens.
+- **v11 makes it worse.** The 11.0.2 toolbar is wider (it keeps the zoom in/out pair inline that the
+  10.0.0 layout already had, plus wider button groups), so at 1760 px it wraps onto a second row;
+  a single-row toolbar needs a viewport of about 1830 px (measured: one row at 1920, two at 1760).
 - **Where.** `annotate/resources/css/annotate.css`: the editor's two columns are sized with fixed
   pixel-ish widths (and a fixed `--...-width`), so `main` never shrinks. Likely fix: let the main
   column be `min-width: 0; flex: 1 1 auto` and give the edit panel a `flex: 0 0 min(35%, 560px)`,
   then check the `pb-view`/`fx-fore` grid at 1024/1280/1440 px.
-- **Consequence for the docs.** All annotation figures have to be captured at ~1760 px wide, which
-  makes body text in them small at the documented display widths (700 px, 500 px).
+- **Consequence for the docs.** All annotation figures have to be captured at ~1920 px wide (see
+  below), which makes body text in them small at the documented display widths (700 px, 500 px).
 
 ## Documentation in the demo image
 
-- **The `docs` profile cannot be used to ship documentation in the demo image yet.** On the pinned
-  platform (TEI Publisher 10.0.0, `tei-publisher-lib` 6.2.0) a DocBook source requested with
-  `?odd=docbook.odd` comes back **untransformed**: `/api/parts/doc%2Freconcile.xml/json?odd=docbook.odd`
-  returns raw `<section>`/`<title>`/`<para>`/`<imagedata>` elements (styled only by `docbook.css`), so
-  headings lose their formatting and figures render as plain text — no `<img>` is ever emitted.
-  The same request against `https://tei-publisher.org` (11.x) returns proper
-  `<div class="tei-section">`/`<p>`/… markup and renders images, so this is a platform version gap,
+- **The `docs` profile cannot be used to ship documentation in the demo image yet.** A DocBook
+  source requested with `?odd=docbook.odd` comes back **untransformed**:
+  `/api/parts/doc%2Freconcile.xml/json?odd=docbook.odd` returns raw
+  `<section>`/`<title>`/`<para>`/`<imagedata>` elements (styled only by `docbook.css`), so headings
+  lose their formatting and figures render as plain text — no `<img>` is ever emitted. The same
+  request against `https://tei-publisher.org` (11.x) returns proper `<div class="tei-section">`/`<p>`/… markup and renders images, so this is a platform version gap,
   not a problem with the reconciliation sources (`annotations.xml` behaves identically locally).
   Setting `odd` in the page template's `defaults` makes no difference.
+  - **Re-checked on 11.0.2 (2026-12-30): still broken, and now more precisely located.** A probe
+    app extending `base10` + `docs` renders `/api/parts/doc%2Fannotations.xml/html?odd=docbook.odd`
+    as raw `<section>`/`<title>`/`<para>` with no `<img>`; `/doc/annotations.xml` (the static
+    template route) likewise returns the source verbatim. Copying `docbook.odd` + `docbook.css`
+    into the app's `resources/odd` and compiling it (`POST /api/odd?odd=docbook.odd` → 200,
+    `transform/docbook-{web,print,epub,fo,markdown,docx}.xql` all generated) does **not** change
+    the output either — so on 11.0.2 the ODD compiles fine and it is the parts/render step that
+    ignores it, not the compile step that fails as on 10.0.0.
 - **What ships instead.** The `reconcile` profile ships a self-contained page template,
   `templates/reconcile.html`, plus `resources/css/reconcile-docs.css` and the three figures in
   `resources/images/`. It is served as `/<abbrev>/reconcile.html` and the demo app's `menu.items`
   (in `docker/app-config.json`) links to it as *Reconciliation API*. Because it is plain HTML it is
-  independent of the DocBook/ODD toolchain and works on 10.0.0. Revisit this decision (i.e. switch to
-  the `docs` profile and the DocBook sources) once the demo image is based on a platform where
-  `odd=docbook.odd` actually transforms DocBook.
+  independent of the DocBook/ODD toolchain and works on both 10.0.0 and 11.0.2. Revisit this
+  decision (i.e. switch to the `docs` profile and the DocBook sources) once the demo image is based
+  on a platform where `odd=docbook.odd` actually transforms DocBook.
 
 ## Documentation figures
 
-- **The three reconciliation figures were recreated on 2026-12-30** in
-  `tei-publisher-jinks/profiles/docs/data/doc/` (`reconcile-manifest.png`,
-  `reconcile-annotate-search.png`, `reconcile-annotate-detail.png`). The old ones showed a manifest
-  with `versions: ["1.0-draft"]` only, a v9-era annotation UI, a clipped details panel and — in the
-  detail figure — un-executed XQuery source instead of the entity preview.
+- **The three reconciliation figures were recreated on 2026-12-30 and re-shot on TEI Publisher
+  11.0.2** the same day. They live in `tei-publisher-jinks/profiles/reconcile/resources/images/`
+  (that is what `templates/reconcile.html` loads) and are mirrored byte-identically into
+  `profiles/docs/data/doc/` for the DocBook/website version of the same text. The old ones showed a
+  manifest with `versions: ["1.0-draft"]` only, a v9-era annotation UI, a clipped details panel
+  and — in the detail figure — un-executed XQuery source instead of the entity preview.
   - They are full-window captures of the generated demo app (`tp-reconc`), i.e. they show
     `localhost:8080` URLs, which is consistent with the rest of the documentation but not with a
     published deployment.
   - The captions were checked against the new content; the only change needed was dropping "two"
     from "two GND candidates" in `annotations.xml` (the list now visibly shows many).
-- **The new figures were shot at 1760 px wide** because of the annotate editor's layout bug (see
-  above), so they are wider than the previous ones — fine at the documented 700 px/500 px display
+  - `ann-init.png` and `ann-toolbar.png` were re-shot in the same pass, since the v11 toolbar
+    differs (see the layout section above). Capture script: `/tmp/opencode/pw/figs-v11.js`-style
+    Playwright runs (not committed — see below).
+- **The figures are shot at 1920 px wide** (was 1760) so that v11's annotation toolbar stays on one
+  row; see the annotate layout section. They are fine at the documented 700 px/500 px display
   widths, but the body text in them is small.
-- **The remaining `ann-*.png` figures were not re-shot** (with the exception noted below). They date
+- **No capture script is committed.** The figure workflow is a handful of ad-hoc Playwright scripts
+  in `/tmp` (viewport + device scale factor, shadow-DOM clicks to open the annotation popup and the
+  look-up panel, a desktop user agent so lobid.org answers the GND look-ups). Re-deriving them is
+  the slow part of any future figure refresh; committing one parameterised script would be worth it
+  if the figures are ever regenerated again.
+- **The remaining `ann-*.png` figures were not re-shot** (the exceptions are the two above). They date
   from Feb 2025 (TEI Publisher 9/10 era) and show the pre-`pico`/Jinks layout, German UI language and
   the old toolbar. Most of them document UI that still exists, so they are stale rather than wrong;
   re-shooting all of them needs a repeatable capture script per flow (annotation types, review
