@@ -1,0 +1,24 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+  "provider": {
+    "saia": {
+      "npm": "@ai-sdk/openai-compatible",
+      "name": "SAIA",
+      "options": {
+        "baseURL": "https://chat-ai.academiccloud.de/v1",
+        "apiKey": "{env:SAIA_API_KEY}"
+      },
+      "models": {
+        "qwen3-coder-next": {
+          "name": "Qwen3 Coder Next (SAIA)"
+        },
+        "glm-5.3-flash": {
+          "name": "GLM 5.3 Flash (SAIA)"
+        },
+	"deepseek-v4.1-flash-1017": {
+	  "name": "DeepSeek v4.1 Flash 1017"
+	}
+      }
+    }
+  }
+}
