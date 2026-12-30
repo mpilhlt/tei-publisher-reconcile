@@ -62,6 +62,10 @@ CDN switch for the web-component bundle), and how to build the image yourself.
 
 ## Exploring the demo
 
+The app's own **Reconciliation API** page (<http://localhost:8080/exist/apps/tp-reconc/reconcile.html>,
+also in the top menu) is a short guide to the service: endpoints, version negotiation, and how to
+point OpenRefine or the annotation editor's connector at it.
+
 **As a reconciliation *server*, from OpenRefine:** in OpenRefine, open or create a project
 with a column of names (a mix of well-known ones and the demo's own — e.g. "Barth" — works
 well), then ***\<Name column\>* ▾** → **Reconcile** → **Start reconciling...** → **Add
@@ -71,7 +75,7 @@ Standard Service...** → paste
 
 > ***Note** that OpenRefine currently (at v3.10.0) has better support for the 0.2 version of
 the Reconciliation API protocol, so use the `?version=0.2` query parameter* (without it,
-TEI Publisher serves v.10-draft responses).
+TEI Publisher serves 1.0-draft responses).
 
 If you have other columns in your OpenRefine project that might help disambiguate entities
 (e.g. gender, profession etc.), you can specify them in "Also use relevant details from other
