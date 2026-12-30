@@ -81,6 +81,30 @@ are green as of `2026-12-30`.
   `0.1.3` / `latest` from before the negotiation work. A release tagging the current state (and
   matching `ghcr.io/mpilhlt/...`) is outstanding.
 
+## Documentation figures
+
+- **The three reconciliation figures were recreated on 2026-12-30** in
+  `tei-publisher-jinks/profiles/docs/data/doc/` (`reconcile-manifest.png`,
+  `reconcile-annotate-search.png`, `reconcile-annotate-detail.png`). The old ones showed a manifest
+  with `versions: ["1.0-draft"]` only, a v9-era annotation UI, a clipped details panel and — in the
+  detail figure — un-executed XQuery source instead of the entity preview.
+  - They are full-window captures of the generated demo app (`tp-reconc`), i.e. they show
+    `localhost:8080` URLs, which is consistent with the rest of the documentation but not with a
+    published deployment.
+  - The captions were checked against the new content; the only change needed was dropping "two"
+    from "two GND candidates" in `annotations.xml` (the list now visibly shows many).
+- **The annotate editor's layout does not fit a 1280 px viewport.** `main` keeps a width of about
+  1188 px and the details panel starts at ~1200 px regardless of the window size, so anything
+  narrower than ~1750 px overflows horizontally and the panel is clipped or pushed off-screen. This
+  is what made the old figures look broken; it is an `annotate` profile CSS issue
+  (`resources/css/annotate.css`), unrelated to reconciliation, and was **not** fixed here. The new
+  figures were therefore shot at 1760 px and are wider than the previous ones — fine at the
+  documented 700 px/500 px display widths, but the body text in them is small.
+- **`tei-publisher-app/data/doc/` is an older, separate copy of the documentation** with no
+  reconciliation figures and no references to them (the shared `ann-*.png` files are byte-identical
+  to the Jinks docs'). Decide whether the reconciliation docs — and their figures — need to be
+  backported there, or whether that lineage stays frozen.
+
 ## Lower priority
 
 - **Response caching.** The spec's example shows `Cache-Control: public, max-age=300` on a
