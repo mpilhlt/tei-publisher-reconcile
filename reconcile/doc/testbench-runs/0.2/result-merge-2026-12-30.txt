@@ -1,0 +1,129 @@
+=== Testbench 0.2 run, 2026-12-30 (components merge + rebuild) ===
+
+--- manifest ---
+Reconciliation service test bench
+
+Source repository
+
+Services
+Test bench
+
+This form lets you test a reconciliation endpoint interactively.
+
+Endpoint:
+Validation errors for service manifest
+undefined must have required property 'identifierSpace'
+undefined must have required property 'schemaSpace'
+undefined must be object
+undefined must be object
+undefined must be object
+Reconcile
+Suggest
+Preview
+Extend
+Name:
+Reconcile
+Type:
+Work
+work
+Organization
+organization
+Place
+place
+Person
+person
+Custom:
+0 selections
+Reconcile against no particular type
+Properties:
+
+Add property
+Limit:
+query:""
+
+View query results on the service
+--- match ---
+Reconciliation service test bench
+
+Source repository
+
+Services
+Test bench
+
+This form lets you test a reconciliation endpoint interactively.
+
+Endpoint:
+Validation errors for service manifest
+undefined must have required property 'identifierSpace'
+undefined must have required property 'schemaSpace'
+undefined must be object
+undefined must be object
+undefined must be object
+Reconcile
+Suggest
+Preview
+Extend
+Name:
+Reconcile
+Type:
+Work
+work
+Organization
+organization
+Place
+place
+Person
+person
+Custom:
+0 selections
+Reconcile against no particular type
+Properties:
+
+Add property
+Limit:
+query:"Goethe"
+
+View query results on the service
+Goethe, Johann Wolfgang von (1749-1832)
+
+41.37931034482759
+ID
+kbga-actors-136
+Types
+Person (person)
+
+Johann Wolfgang Goethe, Iphigenie auf Tauris
+
+24
+ID
+gnd-1273395107
+Types
+Work (work)
+--- suggest ---
+Reconciliation service test bench
+
+Source repository
+
+Services
+Test bench
+
+This form lets you test a reconciliation endpoint interactively.
+
+Endpoint:
+Validation errors for service manifest
+undefined must have required property 'identifierSpace'
+undefined must have required property 'schemaSpace'
+undefined must be object
+undefined must be object
+undefined must be object
+Reconcile
+Suggest
+Preview
+Extend
+Entity:
+Searching...
+Searching...
+Type:
+0 selections
+Property:
+0 selections

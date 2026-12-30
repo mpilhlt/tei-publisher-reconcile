@@ -1,0 +1,144 @@
+=== Testbench 1.0 run, 2026-12-30 (components merge + rebuild) ===
+
+--- manifest ---
+Reconciliation service test bench
+
+Source repository
+
+Services
+Test bench 1.0
+
+This form lets you test a reconciliation endpoint interactively. Visit testbench v0.2 to test endpoints implemented with Spec v0.2.
+
+Endpoint:
+Match
+Suggest
+Preview
+Extend
+Conditions:
+name
+id
+Required
+ADD PROPERTY
+Type:
+Work
+work
+Organization
+organization
+Place
+place
+Person
+person
+Custom:
+0 selections
+Reconcile against no particular type
+Limit:
+User interface language:
+Reconcile
+▶
+queries:
+▶
+0:
+conditions:
+
+View query results on the service
+--- match ---
+Reconciliation service test bench
+
+Source repository
+
+Services
+Test bench 1.0
+
+This form lets you test a reconciliation endpoint interactively. Visit testbench v0.2 to test endpoints implemented with Spec v0.2.
+
+Endpoint:
+Match
+Suggest
+Preview
+Extend
+Conditions:
+name
+id
+Required
+ADD PROPERTY
+Type:
+Work
+work
+Organization
+organization
+Place
+place
+Person
+person
+Custom:
+0 selections
+Reconcile against no particular type
+Limit:
+User interface language:
+Reconcile
+▶
+queries:
+▶
+0:
+▶
+conditions:
+▶
+0:
+matchType:"name"
+propertyValue:"Goethe"
+
+View query results on the service
+Goethe, Johann Wolfgang von (1749-1832)
+
+41.37931034482759
+ID
+kbga-actors-136
+Types
+Person
+
+Johann Wolfgang Goethe, Iphigenie auf Tauris
+
+24
+ID
+gnd-1273395107
+Types
+Work
+--- suggest ---
+Reconciliation service test bench
+
+Source repository
+
+Services
+Test bench 1.0
+
+This form lets you test a reconciliation endpoint interactively. Visit testbench v0.2 to test endpoints implemented with Spec v0.2.
+
+Endpoint:
+Match
+Suggest
+Preview
+Extend
+Entity:
+1 selection
+Type:
+0 selections
+Property:
+0 selections
+--- preview ---
+Reconciliation service test bench
+
+Source repository
+
+Services
+Test bench 1.0
+
+This form lets you test a reconciliation endpoint interactively. Visit testbench v0.2 to test endpoints implemented with Spec v0.2.
+
+Endpoint:
+Match
+Suggest
+Preview
+Extend
+Entity:
+1 selection

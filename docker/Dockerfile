@@ -18,10 +18,13 @@
 #   podman run -d --name tp-reconc-demo -p 8080:8080 tp-reconc-demo
 
 # --- Stage: source of the Node.js runtime we copy into the final (shell-less) image -------
-FROM docker.io/library/node:20-slim AS nodesrc
+# Node 22, not 20: current dependency trees of jinks-cli/roaster pull undici 8, which needs
+# Node >= 22.19 (it uses zlib's zstd support), and jinks-cli itself documents Node >= 22.
+# The copied runtime only has to run docker/entrypoint.js, so this bump is otherwise free.
+FROM docker.io/library/node:22-slim AS nodesrc
 
 # --- Stage: build the self-hosted tei-publisher-components bundle -------------------------
-FROM docker.io/library/node:20-slim AS components-builder
+FROM docker.io/library/node:22-slim AS components-builder
 WORKDIR /src
 COPY tei-publisher-components/package.json tei-publisher-components/package-lock.json ./
 # `npm install` (not `ci`): the committed lockfile has drifted from package.json in this
@@ -34,18 +37,27 @@ COPY tei-publisher-components/ ./
 RUN npm run build:production
 
 # --- Stage: install jinks-cli globally, in an environment with a real shell/npm -----------
-FROM docker.io/library/node:20-slim AS jinks-cli-builder
+FROM docker.io/library/node:22-slim AS jinks-cli-builder
 # Pinned to the version confirmed working throughout this project's development.
 RUN npm install -g @teipublisher/jinks-cli@2.4.0 --prefix /opt/jinks-cli
 
 # --- Stage: build the patched roaster .xar -------------------------------------------------
-# The base image's own bundled roaster has an unanchored route-matching regex
+# The base image's own bundled roaster (1.11.0) has an unanchored route-matching regex
 # (eeditiones/roaster#122): any path merely starting with a declared route matches it, e.g.
 # GET /api/reconcile/v0.2 wrongly matches the bare /api/reconcile route and returns its
-# manifest instead of 404. This checkout carries the fix (bumped to 1.13.0 alongside picking
-# up upstream's own 1.13.0 release) - build the .xar here, installed the same version-aware
-# way as tei-publisher-lib below (see roaster_route_regex_and_caching project memory).
-FROM docker.io/library/node:20-slim AS roaster-builder
+# manifest instead of 404. Upstream fixed this in 2.1.1, but the 2.x line cannot be used here:
+# base10 (both in tei-publisher-jinks and in this base image) declares `roaster semver="1"`,
+# which lands in the app's own expath-pkg.xml, and roaster 2.0 has a breaking change in how
+# form fields are delivered. So `tei-publisher-roaster` must be checked out on the
+# `fix/roaster-1.x-route-regex` branch (tag v1.13.1 + the same anchoring fix + upstream's
+# regression tests, version 1.13.2) when building this image - build the .xar here, installed
+# the same version-aware way as tei-publisher-lib below (see
+# roaster_route_regex_and_caching project memory).
+#
+# Heads-up: the fork's feature/reconcile branch is now identical to upstream 2.1.4 (the reconcile
+# profile needs no roaster changes of its own any more), so building this image requires
+# `git -C tei-publisher-roaster checkout fix/roaster-1.x-route-regex` first.
+FROM docker.io/library/node:22-slim AS roaster-builder
 WORKDIR /src
 COPY tei-publisher-roaster/package.json tei-publisher-roaster/package-lock.json ./
 RUN npm install
@@ -85,7 +97,7 @@ COPY --from=nodesrc /usr/local /usr/local
 # which *does* perform a real version-aware upgrade install (the exact, proven-working procedure
 # documented in README_TEST_CONTAINER.md).
 COPY --from=lib-builder /src/build/tei-publisher-lib.xar /opt/app/tei-publisher-lib-6.1.1.xar
-COPY --from=roaster-builder /src/dist/roaster-1.13.0.xar /opt/app/roaster-1.13.0.xar
+COPY --from=roaster-builder /src/dist/roaster-1.13.2.xar /opt/app/roaster-1.13.2.xar
 
 COPY --from=jinks-cli-builder /opt/jinks-cli /opt/jinks-cli
 COPY --from=components-builder /src/dist /opt/pb-components/dist

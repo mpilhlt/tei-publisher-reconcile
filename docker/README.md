@@ -2,7 +2,7 @@
 
 A self-contained image with the `reconcile` profile, the patched `annotate` profile[^1], a
 self-hostable `tei-publisher-components` build, and patched `tei-publisher-lib` (`6.1.1`) and
-`roaster` (`1.13.0`) packages all baked in. `docker run` (or `podman run`) and it's up — no manual
+`roaster` (`1.13.2`) packages all baked in. `docker run` (or `podman run`) and it's up — no manual
 profile upload or `jinks create` steps. Currently published as
 `ghcr.io/mpilhlt/tei-publisher-reconcile/tp-reconc-demo:0.1.3` (and `:latest`).
 
@@ -16,9 +16,28 @@ From the repo root (needs `reconcile/`, `tei-publisher-jinks/`, and `tei-publish
 checked out as siblings, same as the rest of this project):
 
 ```bash
+# the roaster checkout must be on the 1.x backport branch - see below
+git -C tei-publisher-roaster checkout fix/roaster-1.x-route-regex
+
 podman build -f docker/Dockerfile -t tp-reconc-demo .
 # or: docker build -f docker/Dockerfile -t tp-reconc-demo .
 ```
+
+Two build prerequisites worth knowing (both surfaced in Dec 2026, when a fresh build started
+failing on a checkout that had previously built fine):
+
+- **The roaster checkout must be on `fix/roaster-1.x-route-regex`**, not on `feature/reconcile`.
+  That branch is tag `v1.13.1` plus the route-regex anchoring fix (upstream's #122 fix, which
+  upstream itself only released in 2.1.1) and upstream's regression tests, version-bumped to
+  `1.13.2`. The 2.x line cannot be used here: base10 — both in `tei-publisher-jinks` and in the
+  `existdb/teipublisher:10.0.0` image — declares `roaster semver="1"`, which ends up in the
+  generated app's own `expath-pkg.xml`, and roaster 2.0 has a breaking change in how form fields
+  are delivered. `feature/reconcile` in the roaster fork is now identical to upstream (the fork's
+  fix was adopted upstream), so it no longer carries anything 1.x-compatible.
+- **All builder stages use `node:22-slim`**, not `node:20-slim`: the current `roaster` (and
+  `jinks-cli`) dependency trees pull `undici` 8, which requires Node >= 22.19 (it uses zlib's
+  zstd support) and crashes on Node 20 with `Cannot read properties of undefined (reading 'bind')`
+  during `npm run build`.
 
 Two Node-based builder stages need network access (npm installs) and take a few minutes the
 first time; the final stage itself is just file copies, so rebuilds after a small source change
@@ -27,7 +46,7 @@ are fast.
 If `podman build` fails with `short-name "..." did not resolve to an alias and no
 containers-registries.conf(5) was found`: your podman has no `docker.io` entry in its
 unqualified-search-registries, and this Dockerfile already uses fully-qualified image names
-(`docker.io/library/node:20-slim`, `docker.io/existdb/teipublisher:10.0.0`, ...) specifically to
+(`docker.io/library/node:22-slim`, `docker.io/existdb/teipublisher:10.0.0`, ...) specifically to
 avoid depending on that config — if you still hit this on an older checkout, `git pull` to pick up
 that fix, or add `unqualified-search-registries = ["docker.io"]` to
 `/etc/containers/registries.conf` / `~/.config/containers/registries.conf` yourself.
@@ -233,7 +252,8 @@ base `existdb/teipublisher` image kept) — surfaced four more real bugs, all no
   matches that route** instead of 404ing — `router:create-regex` in the bundled `roaster` package
   built path-matching regexes anchored only at the start, never the end (upstream issue
   eeditiones/roaster#122). This project's `tei-publisher-roaster` checkout already carries the fix
-  (bumped to `1.13.0`), but — same class of bug as the `tei-publisher-lib` one above — the image
+  (now built from `fix/roaster-1.x-route-regex`, i.e. `1.13.2`; see the build notes above), but —
+  same class of bug as the `tei-publisher-lib` one above — the image
   never actually baked it in. Fixed identically: a `roaster-builder` Dockerfile stage plus
   `entrypoint.js`'s `installRoaster()`, called right after `installTeiPublisherLib()`.
 
@@ -280,6 +300,30 @@ editor's client code found three more — all five now fixed and baked into `0.1
 Full regression (26 XQSuite + 48 Cypress API + 6 Cypress GUI, `cors-check.sh`, both testbenches) is
 green against a completely clean (`--no-cache`) rebuild incorporating all five fixes, published as
 `0.1.3`.
+
+A later pass (2026-12-30) merged upstream `tei-publisher-components` 3.7.0 into the fork's
+`feature/reconcile` branch and rebuilt from scratch to verify the result. Upstream had replaced
+`tippy.js` with a Popover API + floating-ui implementation in exactly the file the branch also
+changed (`pb-view-annotate.js`'s click-to-view annotation popup), so that was the interesting
+part: the merge keeps upstream's `PbPopoverPopup` and the branch's `getId()` legacy-`@key`
+resolution, `pb-annotation-detail` preview hand-off and capped `.info` area on top of it. Upstream's
+own new unit test for that popup (`test/pb-view-annotate.test.js`, asserting the popup's theme
+background and destroy-on-repaint behaviour) passes against the merged code.
+
+Verified against the fresh image (`tp-reconc-demo:merge-test`, container on a clean volume):
+- 26 XQSuite tests, 48 Cypress API tests and 6 Cypress GUI tests green (the GUI spec's two failures
+  on a very first, cold run were flaky retries, not reproducible: a rerun was 6/6).
+- `tei-publisher-components`' own karma suite: 64 passing, 2 failing — `pb-formula` and
+  `pb-view`'s "emits and receives events", both of which load documents from the stock
+  *tei-publisher* app's data (`doc/documentation.xml`) that this demo app simply doesn't have;
+  unrelated to the merge and reproducible without it.
+- `cors-check.sh` green, and `GET /api/reconcile/v0.2` (and any other path merely *starting* with a
+  declared route) now falls through to the app's normal 404 page instead of returning the manifest,
+  confirming the roaster 1.13.2 backport is live.
+- Local testbench 0.2 and 1.0: manifest loads, Match/Reconcile returns schema-validated results, and
+  on 1.0 the Suggest, Preview (real entity preview incl. the portrait thumbnail) and Extend tabs all
+  work against the endpoint. Screenshots + captured text are in
+  `reconcile/doc/testbench-runs/{0.2,1.0}/*merge-2026-12-30*`.
 
 One more log line is expected and **not** a bug: `pb-login`'s own `_checkLogin` component
 (`tei-publisher-components/src/pb-login.js`) issues an unauthenticated status-check POST to
