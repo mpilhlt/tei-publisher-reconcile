@@ -381,7 +381,7 @@ Verified against the fresh image (`tp-reconc-demo:merge-test`, container on a cl
 
 ### Current image: TEI Publisher 11.0.2, roaster 2.1.5
 
-`tp-reconc-demo:2026-12-30-v11` — built on `existdb/teipublisher:11.0.2`, with the bundled
+`tp-reconc-demo:2026-12-30-9c2073d` — built on `existdb/teipublisher:11.0.2`, with the bundled
 `tei-publisher-lib` 6.1.2 / `roaster` 1.13.1 replaced by 6.2.0 / 2.1.5 (see the package-replacement
 note above), then verified from a fresh container on a clean volume:
 
@@ -398,8 +398,8 @@ note above), then verified from a fresh container on a clean volume:
   `/api/reconcile/` still answer, and an `application/reconciliation.v1+json` request `Content-Type`
   is accepted.
 - Both local testbenches (1.0 and 0.2) pass; screenshots in
-  `reconcile/doc/testbench-runs/{0.2,1.0}/2026-12-30-v11-*` and captured text in
-  `reconcile/doc/testbench-runs/result-2026-12-30-v11.txt`.
+  `reconcile/doc/testbench-runs/{0.2,1.0}/2026-12-30-9c2073d-*` and captured text in
+  `reconcile/doc/testbench-runs/result-2026-12-30-9c2073d.txt`.
 - Still green after `jinks update tp-reconc --reinstall` plus a container restart (no reliance on
   first-boot state), with the restored `annotations.odd` intact (26 `annotation` classes in
   `/api/parts`).

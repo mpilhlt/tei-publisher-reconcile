@@ -6,7 +6,7 @@ resolved** then — either because they need a decision from upstream, or becaus
 disproportionate to the risk right now.
 
 Everything here is a *known* gap, not an oversight: the runtime behavior and the conformance gates
-are green as of `2026-12-30`, last verified on the demo image `tp-reconc-demo:2026-12-30-v11`
+are green as of `2026-12-30`, last verified on the demo image `tp-reconc-demo:2026-12-30-9c2073d`
 (TEI Publisher **11.0.2**, roaster **2.1.5**; XQSuite, Cypress API 70/70, GUI 6/6, CORS check, and
 both local testbenches — artifacts under `reconcile/doc/testbench-runs/`, labelled with that tag).
 
