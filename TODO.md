@@ -81,6 +81,40 @@ are green as of `2026-12-30`.
   `0.1.3` / `latest` from before the negotiation work. A release tagging the current state (and
   matching `ghcr.io/mpilhlt/...`) is outstanding.
 
+## Annotate editor: layout does not fit narrower viewports (CSS bug)
+
+Not a reconciliation issue — found while recreating the documentation figures — and **not fixed**.
+
+- **Symptom.** At a 1280 px window the annotation editor's `main` keeps a width of about 1188 px and
+  the details panel (`fx-fore.edit-panel`) starts at ~1200 px and is 558 px wide, so the page lays
+  out at ~1758 px regardless of the viewport. Below that width the page overflows horizontally
+  (details panel clipped or pushed off-screen); the editor is only usable on very wide screens.
+- **Where.** `annotate/resources/css/annotate.css`: the editor's two columns are sized with fixed
+  pixel-ish widths (and a fixed `--...-width`), so `main` never shrinks. Likely fix: let the main
+  column be `min-width: 0; flex: 1 1 auto` and give the edit panel a `flex: 0 0 min(35%, 560px)`,
+  then check the `pb-view`/`fx-fore` grid at 1024/1280/1440 px.
+- **Consequence for the docs.** All annotation figures have to be captured at ~1760 px wide, which
+  makes body text in them small at the documented display widths (700 px, 500 px).
+
+## Documentation in the demo image
+
+- **The `docs` profile cannot be used to ship documentation in the demo image yet.** On the pinned
+  platform (TEI Publisher 10.0.0, `tei-publisher-lib` 6.2.0) a DocBook source requested with
+  `?odd=docbook.odd` comes back **untransformed**: `/api/parts/doc%2Freconcile.xml/json?odd=docbook.odd`
+  returns raw `<section>`/`<title>`/`<para>`/`<imagedata>` elements (styled only by `docbook.css`), so
+  headings lose their formatting and figures render as plain text — no `<img>` is ever emitted.
+  The same request against `https://tei-publisher.org` (11.x) returns proper
+  `<div class="tei-section">`/`<p>`/… markup and renders images, so this is a platform version gap,
+  not a problem with the reconciliation sources (`annotations.xml` behaves identically locally).
+  Setting `odd` in the page template's `defaults` makes no difference.
+- **What ships instead.** The `reconcile` profile ships a self-contained page template,
+  `templates/reconcile.html`, plus `resources/css/reconcile-docs.css` and the three figures in
+  `resources/images/`. It is served as `/<abbrev>/reconcile.html` and the demo app's `menu.items`
+  (in `docker/app-config.json`) links to it as *Reconciliation API*. Because it is plain HTML it is
+  independent of the DocBook/ODD toolchain and works on 10.0.0. Revisit this decision (i.e. switch to
+  the `docs` profile and the DocBook sources) once the demo image is based on a platform where
+  `odd=docbook.odd` actually transforms DocBook.
+
 ## Documentation figures
 
 - **The three reconciliation figures were recreated on 2026-12-30** in
@@ -93,17 +127,18 @@ are green as of `2026-12-30`.
     published deployment.
   - The captions were checked against the new content; the only change needed was dropping "two"
     from "two GND candidates" in `annotations.xml` (the list now visibly shows many).
-- **The annotate editor's layout does not fit a 1280 px viewport.** `main` keeps a width of about
-  1188 px and the details panel starts at ~1200 px regardless of the window size, so anything
-  narrower than ~1750 px overflows horizontally and the panel is clipped or pushed off-screen. This
-  is what made the old figures look broken; it is an `annotate` profile CSS issue
-  (`resources/css/annotate.css`), unrelated to reconciliation, and was **not** fixed here. The new
-  figures were therefore shot at 1760 px and are wider than the previous ones — fine at the
-  documented 700 px/500 px display widths, but the body text in them is small.
-- **`tei-publisher-app/data/doc/` is an older, separate copy of the documentation** with no
-  reconciliation figures and no references to them (the shared `ann-*.png` files are byte-identical
-  to the Jinks docs'). Decide whether the reconciliation docs — and their figures — need to be
-  backported there, or whether that lineage stays frozen.
+- **The new figures were shot at 1760 px wide** because of the annotate editor's layout bug (see
+  above), so they are wider than the previous ones — fine at the documented 700 px/500 px display
+  widths, but the body text in them is small.
+- **The remaining `ann-*.png` figures were not re-shot** (with the exception noted below). They date
+  from Feb 2025 (TEI Publisher 9/10 era) and show the pre-`pico`/Jinks layout, German UI language and
+  the old toolbar. Most of them document UI that still exists, so they are stale rather than wrong;
+  re-shooting all of them needs a repeatable capture script per flow (annotation types, review
+  across collection, nested annotations, playground, Airtable tutorial) and is left for a dedicated
+  pass.
+- **`tei-publisher-app/data/doc/` is the copy published on tei-publisher.org.** It is kept
+  byte-identical for the shared `ann-*.png` files; the reconciliation docs were backported there
+  (see the README of that repository) rather than left frozen.
 
 ## Lower priority
 
