@@ -7,7 +7,7 @@ disproportionate to the risk right now.
 
 Everything here is a *known* gap, not an oversight: the runtime behavior and the conformance gates
 are green as of `2026-12-30`, last verified on the demo image
-`tp-reconc-demo:2026-12-30-1c112f0` (XQSuite, Cypress API 68/68, GUI 6/6, CORS check, and both local
+`tp-reconc-demo:2026-12-30-a75c8cf` (XQSuite, Cypress API 68/68, GUI 6/6, CORS check, and both local
 testbenches — artifacts under `reconcile/doc/testbench-runs/`, labelled with that tag).
 
 ## Roaster: version floor and upstream
