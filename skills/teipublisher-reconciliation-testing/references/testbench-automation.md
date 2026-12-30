@@ -28,6 +28,31 @@ run the checks for the version under test. Check out / build the branch matching
 when you need to distinguish 0.2 vs 1.0 behaviour. A human can eyeball the results, or automate
 with the headless path below.
 
+## Which protocol version a run actually validates
+
+The bench does **not** have a version selector, and it sends **no** reconciliation-specific
+`Accept` header. It derives the protocol version from the manifest it fetched: it loops the
+manifest's own `versions` (1.0 bench) and keeps the **last** entry that validates against a schema
+it knows, then drives only that version's checks. So:
+
+- One run covers **one** version — the highest one the service advertises that the bench knows.
+  A service advertising `["0.2", "1.0-draft"]` is therefore only exercised as 1.0-draft by the 1.0
+  bench; the 0.2 checks need the separate 0.2 bench, pointed at an endpoint whose manifest is
+  0.2-shaped.
+- Because the bench sends no reconciliation `Accept`, a service that selects its representation
+  by `Accept` (1.0-draft "Version Negotiation", reconciliation-api/specs #78) must expose some
+  other way to ask for the older manifest when the 0.2 bench is used — here, `?version=0.2` on the
+  endpoint URL. Worth verifying explicitly: the 0.2 bench should report the 0.2 schema as valid,
+  not a 1.0 one.
+- Conversely, a 1.0 run passing says nothing about 0.2 conformance. Treat "both benches green" as
+  two separate gates.
+
+A disposable Cypress spec is usually the fastest way to drive both benches and capture evidence
+(screenshots + `body.innerText` per step): `cy.visit(<bench URL>/#/client/)`, type the endpoint
+into `#endpointField`, wait for the validated state, then drive the Match/Suggest/Extend tabs.
+Ignore the 0.2 bench's own `Failed to construct 'URL'` uncaught exception on initial render (its
+`utils.js` builds a URL from the still-empty input).
+
 ## Optional: drive the local testbench headlessly with Playwright
 
 Use only if you want the testbench's verdict captured automatically (most conformance is already

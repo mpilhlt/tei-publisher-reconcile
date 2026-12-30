@@ -137,6 +137,15 @@ the running code is the new code before debugging logic.
   regenerate. Jinks preserves unrelated local edits and reports conflicts, but source-of-truth is
   the profile.
 - **Roaster does not resolve `$ref`** — keep each OpenAPI spec self-contained (or bundle before use).
+- **A roaster change needed by this project must land on *both* roaster branches.** The generated
+  app runs the **1.x** line (`base10` declares `roaster semver="1"`, and 2.x broke how form fields
+  are delivered), so the deployable branch is `fix/roaster-1.x-route-regex` (v1.13.1 + the fixes,
+  version-bumped locally — the Dockerfile builds and installs that exact `.xar`). The
+  `feature/reconcile` branch tracks upstream `main` (2.x) and exists so the same fix can go
+  upstream; apply it there too, with its own tests, even though this app never runs it. Example:
+  the reconciliation spec's "Version Negotiation" made `application/reconciliation.v1+json` a
+  natural request `Content-Type`, which roaster rejected (400) until `body:content-type` learned
+  to accept `+json`/`+xml` structured syntax suffixes (RFC 6839) — 1.13.3 and 2.1.5 respectively.
 - **CORS is central, not per-handler — but the whitelist is weaker than it sounds.** The base
   controller (`base10/controller.tpl.xql`'s `local:allowOriginDynamic`) echoes the request `Origin`
   back **and sets `Access-Control-Allow-Credentials: true`** only if it matches
@@ -296,6 +305,24 @@ app, whichever profile.
   worth doing periodically even when the functional test suite is fully green, especially after
   upgrading a pinned third-party dependency (a form engine, icon library, etc.) whose own CSS
   ships from a CDN outside this project's control.
+- **Installing an eXist package (a `.xar`) into a running container: upload it somewhere *outside*
+  `/db/system/repo`, then call `repo:install-and-deploy-from-db("/db/<file>.xar")` — do not rely on
+  eXist's auto-deploy watcher or on XML-RPC `app.upload`+`app.install`.** Observed on 6.4.0: both
+  of the latter first **remove every installed version of that package** (e.g. both roaster 1.11.0
+  and 1.13.2) and then the install itself failed, leaving the app with no roaster package at all —
+  it kept answering only because its compiled modules were still in the module cache. A plain
+  `PUT` into `/db/system/repo` does not install reliably either (it just sits there as a `.xar`
+  next to the installed packages). The upload-then-`repo:install-and-deploy-from-db` sequence is
+  what `docker/entrypoint.js` does for `tei-publisher-lib`/`roaster`, and it works. Installing a
+  *second* roaster major version into a container that already has one is what failed; on a fresh
+  `existdb/existdb` container the same `.xar` installed cleanly.
+- **`gulp`'s `install`/`install:all` tasks in roaster (and anything else using `@existdb/gulp-exist`)
+  cannot be pointed at an HTTP/8080 instance**: `gulp-exist` merges its own `secure: true` default
+  on top of `readOptionsFromEnv()`'s `protocol`, so `EXISTDB_SERVER=http://localhost:8080` still
+  attempts TLS on 8443 and dies with a "wrong version number" SSL error. Either run the mocha tests
+  against a plain-HTTP instance (their `util.js` honours `EXISTDB_SERVER` correctly) after
+  installing the xars by other means, or supply `host`/`port`/`protocol` yourself via
+  `createClient()`.
 
 ---
 
