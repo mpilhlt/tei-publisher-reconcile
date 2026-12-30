@@ -2,7 +2,7 @@
 
 A self-contained image with the `reconcile` profile, the patched `annotate` profile[^1], a
 self-hostable `tei-publisher-components` build, and patched `tei-publisher-lib` (`6.1.1`) and
-`roaster` (`1.13.2`) packages all baked in. `docker run` (or `podman run`) and it's up — no manual
+`roaster` (`1.13.3`) packages all baked in. `docker run` (or `podman run`) and it's up — no manual
 profile upload or `jinks create` steps. Currently published as
 `ghcr.io/mpilhlt/tei-publisher-reconcile/tp-reconc-demo:0.1.3` (and `:latest`).
 
@@ -28,12 +28,15 @@ failing on a checkout that had previously built fine):
 
 - **The roaster checkout must be on `fix/roaster-1.x-route-regex`**, not on `feature/reconcile`.
   That branch is tag `v1.13.1` plus the route-regex anchoring fix (upstream's #122 fix, which
-  upstream itself only released in 2.1.1) and upstream's regression tests, version-bumped to
-  `1.13.2`. The 2.x line cannot be used here: base10 — both in `tei-publisher-jinks` and in the
-  `existdb/teipublisher:10.0.0` image — declares `roaster semver="1"`, which ends up in the
-  generated app's own `expath-pkg.xml`, and roaster 2.0 has a breaking change in how form fields
-  are delivered. `feature/reconcile` in the roaster fork is now identical to upstream (the fork's
-  fix was adopted upstream), so it no longer carries anything 1.x-compatible.
+  upstream itself only released in 2.1.1) and upstream's regression tests, plus a
+  `body:content-type` fix (accept `+json`/`+xml` structured syntax suffix request media types,
+  RFC 6839, for a route declaring `application/json`/`application/xml` — needed so a client can
+  mirror the negotiated `application/reconciliation.v1+json` response type in its own
+  `Content-Type`), version-bumped to `1.13.3`. The 2.x line cannot be used here: base10 — both in
+  `tei-publisher-jinks` and in the `existdb/teipublisher:10.0.0` image — declares
+  `roaster semver="1"`, which ends up in the generated app's own `expath-pkg.xml`, and roaster 2.0
+  has a breaking change in how form fields are delivered. `feature/reconcile` in the roaster fork
+  carries the same body fix for upstream 2.x, but that line still cannot be used here.
 - **All builder stages use `node:22-slim`**, not `node:20-slim`: the current `roaster` (and
   `jinks-cli`) dependency trees pull `undici` 8, which requires Node >= 22.19 (it uses zlib's
   zstd support) and crashes on Node 20 with `Cannot read properties of undefined (reading 'bind')`
@@ -252,7 +255,7 @@ base `existdb/teipublisher` image kept) — surfaced four more real bugs, all no
   matches that route** instead of 404ing — `router:create-regex` in the bundled `roaster` package
   built path-matching regexes anchored only at the start, never the end (upstream issue
   eeditiones/roaster#122). This project's `tei-publisher-roaster` checkout already carries the fix
-  (now built from `fix/roaster-1.x-route-regex`, i.e. `1.13.2`; see the build notes above), but —
+  (now built from `fix/roaster-1.x-route-regex`, i.e. `1.13.3`; see the build notes above), but —
   same class of bug as the `tei-publisher-lib` one above — the image
   never actually baked it in. Fixed identically: a `roaster-builder` Dockerfile stage plus
   `entrypoint.js`'s `installRoaster()`, called right after `installTeiPublisherLib()`.
@@ -319,7 +322,7 @@ Verified against the fresh image (`tp-reconc-demo:merge-test`, container on a cl
   unrelated to the merge and reproducible without it.
 - `cors-check.sh` green, and `GET /api/reconcile/v0.2` (and any other path merely *starting* with a
   declared route) now falls through to the app's normal 404 page instead of returning the manifest,
-  confirming the roaster 1.13.2 backport is live.
+  confirming the roaster 1.13.3 backport is live.
 - Local testbench 0.2 and 1.0: manifest loads, Match/Reconcile returns schema-validated results, and
   on 1.0 the Suggest, Preview (real entity preview incl. the portrait thumbnail) and Extend tabs all
   work against the endpoint. Screenshots + captured text are in

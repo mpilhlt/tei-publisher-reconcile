@@ -16,8 +16,9 @@ QUERY="$(mktemp)"
 cat > "$QUERY" << XQEOF
 import module namespace t1="http://teipublisher.com/api/reconcile/config/test" at "xmldb:exist:///db/apps/$ABBREV/test/xqsuite/reconcile-config.xqm";
 import module namespace t2="http://teipublisher.com/api/reconcile/conditions/test" at "xmldb:exist:///db/apps/$ABBREV/test/xqsuite/reconcile-conditions.xqm";
+import module namespace t3="http://teipublisher.com/api/reconcile/negotiation/test" at "xmldb:exist:///db/apps/$ABBREV/test/xqsuite/reconcile-negotiation.xqm";
 import module namespace test="http://exist-db.org/xquery/xqsuite" at "resource:org/exist/xquery/lib/xqsuite/xqsuite.xql";
-test:suite((util:list-functions("http://teipublisher.com/api/reconcile/config/test"), util:list-functions("http://teipublisher.com/api/reconcile/conditions/test")))
+test:suite((util:list-functions("http://teipublisher.com/api/reconcile/config/test"), util:list-functions("http://teipublisher.com/api/reconcile/conditions/test"), util:list-functions("http://teipublisher.com/api/reconcile/negotiation/test")))
 XQEOF
 
 RESULT="$(EXISTDB_SERVER="$SERVER" "$HERE/ad-hoc-xquery.sh" "$QUERY")"

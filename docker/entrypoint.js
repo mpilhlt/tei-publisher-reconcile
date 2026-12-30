@@ -141,9 +141,9 @@ async function installTeiPublisherLib() {
 // for the base image's own bundled roaster (fixes eeditiones/roaster#122's unanchored
 // route-matching regex - see roaster_route_regex_and_caching project memory).
 async function installRoaster() {
-  const xarPath = '/opt/app/roaster-1.13.2.xar';
+  const xarPath = '/opt/app/roaster-1.13.3.xar';
   const xar = await readFile(xarPath);
-  const dbPath = '/db/roaster-1.13.2.xar';
+  const dbPath = '/db/roaster-1.13.3.xar';
   const put = await fetch(`${BASE}/exist/rest${dbPath}`, {
     method: 'PUT',
     headers: {
@@ -159,7 +159,7 @@ async function installRoaster() {
     import module namespace repo="http://exist-db.org/xquery/repo";
     repo:install-and-deploy-from-db("${dbPath}")
   `);
-  log('installed roaster 1.13.2 (upgrading the stock 1.11.0)');
+  log('installed roaster 1.13.3 (upgrading the stock 1.11.0)');
 }
 
 const CONTENT_TYPES = {

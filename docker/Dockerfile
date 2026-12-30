@@ -50,12 +50,16 @@ RUN npm install -g @teipublisher/jinks-cli@2.4.0 --prefix /opt/jinks-cli
 # which lands in the app's own expath-pkg.xml, and roaster 2.0 has a breaking change in how
 # form fields are delivered. So `tei-publisher-roaster` must be checked out on the
 # `fix/roaster-1.x-route-regex` branch (tag v1.13.1 + the same anchoring fix + upstream's
-# regression tests, version 1.13.2) when building this image - build the .xar here, installed
-# the same version-aware way as tei-publisher-lib below (see
-# roaster_route_regex_and_caching project memory).
+# regression tests + the structured-syntax-suffix request media type fix, version 1.13.3) when
+# building this image - build the .xar here, installed the same version-aware way as
+# tei-publisher-lib below (see roaster_route_regex_and_caching project memory).
 #
-# Heads-up: the fork's feature/reconcile branch is now identical to upstream 2.1.4 (the reconcile
-# profile needs no roaster changes of its own any more), so building this image requires
+# 1.13.3 additionally makes body:content-type accept a +json/+xml structured syntax suffix
+# (RFC 6839) request media type for a route declaring application/json or application/xml, so a
+# client may mirror the negotiated representation type -- application/reconciliation.v1+json, per
+# the reconciliation spec's "Version Negotiation" -- in its own Content-Type instead of being
+# rejected with 400. The same fix is on the fork's feature/reconcile branch (2.x) for upstream;
+# only the 1.x backport is needed here, so building this image requires
 # `git -C tei-publisher-roaster checkout fix/roaster-1.x-route-regex` first.
 FROM docker.io/library/node:22-slim AS roaster-builder
 WORKDIR /src
@@ -97,7 +101,7 @@ COPY --from=nodesrc /usr/local /usr/local
 # which *does* perform a real version-aware upgrade install (the exact, proven-working procedure
 # documented in README_TEST_CONTAINER.md).
 COPY --from=lib-builder /src/build/tei-publisher-lib.xar /opt/app/tei-publisher-lib-6.1.1.xar
-COPY --from=roaster-builder /src/dist/roaster-1.13.2.xar /opt/app/roaster-1.13.2.xar
+COPY --from=roaster-builder /src/dist/roaster-1.13.3.xar /opt/app/roaster-1.13.3.xar
 
 COPY --from=jinks-cli-builder /opt/jinks-cli /opt/jinks-cli
 COPY --from=components-builder /src/dist /opt/pb-components/dist
