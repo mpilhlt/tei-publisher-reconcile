@@ -12,8 +12,12 @@
 #
 # Usage: run-testbench-cypress.sh <checkout-dir> <artifacts-dir> [label]
 #   checkout-dir   generated-app checkout with test/cypress (see ci-assemble-checkout.sh)
-#   artifacts-dir  where the screenshots and the page-text result land
-#   label          prefixes the artifact names (default: <yyyy-mm-dd>-<abbrev>)
+#   artifacts-dir  where the evidence lands, laid out like the profile's own artifact tree:
+#                    result-<label>.txt                  both versions' page text
+#                    1.0/<label>-{manifest,match}.png    the 1.0 bench
+#                    0.2/<label>-{manifest,match}.png    the 0.2 bench
+#   label          prefixes the artifact names (default: <yyyy-mm-dd>-<abbrev>); for cited
+#                  evidence use the image tag it was run against (docker/README.md)
 # Env:
 #   APP_ABBREV       default tp-reconc
 #   EXISTDB_SERVER   default http://localhost:8080
@@ -65,7 +69,9 @@ cleanup() {
 }
 trap cleanup EXIT
 
-mkdir -p "$ARTIFACTS"
+# Evidence lives under per-version subdirectories, named <label>-<step>.png, where the label
+# carries the date and the image tag/commit it was produced from (see docker/README.md).
+mkdir -p "$ARTIFACTS/1.0" "$ARTIFACTS/0.2"
 cp "$HERE/../assets/testbench-run.cy.js" "$SPEC"
 rm -rf "$SHOTS"
 
@@ -77,9 +83,9 @@ echo "            $BENCH02"
 ( cd "$CHECKOUT" && npx cypress run --spec "$SPEC_REL" --config retries=1 \
     --env "endpoint=$ENDPOINT,bench10=$BENCH10,bench02=$BENCH02,domdir=$DOMDIR,label=$LABEL" )
 
-copy_shots() { # <prefix> <version>
-    cp "$SHOTS/$1-manifest.png" "$ARTIFACTS/$LABEL-$2-manifest.png"
-    cp "$SHOTS/$1-match.png" "$ARTIFACTS/$LABEL-$2-match.png"
+copy_shots() { # <spec prefix> <version>
+    cp "$SHOTS/$1-manifest.png" "$ARTIFACTS/$2/$LABEL-manifest.png"
+    cp "$SHOTS/$1-match.png" "$ARTIFACTS/$2/$LABEL-match.png"
 }
 copy_shots tb10 1.0
 copy_shots tb02 0.2
@@ -108,5 +114,5 @@ echo
 echo "Both testbenches passed. Artifacts:"
 printf '  %s\n' \
     "$ARTIFACTS/result-$LABEL.txt" \
-    "$ARTIFACTS/$LABEL-1.0-manifest.png" "$ARTIFACTS/$LABEL-1.0-match.png" \
-    "$ARTIFACTS/$LABEL-0.2-manifest.png" "$ARTIFACTS/$LABEL-0.2-match.png"
+    "$ARTIFACTS/1.0/$LABEL-manifest.png" "$ARTIFACTS/1.0/$LABEL-match.png" \
+    "$ARTIFACTS/0.2/$LABEL-manifest.png" "$ARTIFACTS/0.2/$LABEL-match.png"

@@ -59,7 +59,9 @@ result.
 ```bash
 # both benches, into the profile's own artifact tree
 scripts/run-testbench-cypress.sh <checkout-dir> <profile>/doc/testbench-runs <yyyy-mm-dd>-<run name>
-# -> result-<label>.txt (both versions' page text) + <label>-{1.0,0.2}-{manifest,match}.png
+# -> result-<label>.txt                    both versions' page text
+# -> 1.0/<label>-{manifest,match}.png       the 1.0 bench
+# -> 0.2/<label>-{manifest,match}.png       the 0.2 bench
 ```
 
 Prerequisites: the platform up, **both** bench dev servers running (`:3000` for 1.0 at
@@ -72,42 +74,19 @@ builds a URL from the still-empty input).
 For a one-off manual look, the same spec works interactively (`KEEP_SPEC=1`, then
 `npx cypress open`), and the Suggest/Extend tabs can be driven from a copy of it.
 
-## Optional: drive the local testbench headlessly with Playwright
+## If the script breaks
 
-Use only if you want the testbench's verdict captured automatically (most conformance is already
-covered headlessly by the Cypress + JSON-Schema layer — see cypress-testing.md). Selectors are not
-specified here on purpose; the testbench DOM can change, so inspect it first
-(`npx playwright codegen http://localhost:3000`) and adapt.
-
-```bash
-npm i -D playwright && npx playwright install chromium
-```
-
-```js
-// run-testbench.mjs — SKELETON. Verify selectors via codegen before trusting this.
-import { chromium } from 'playwright';
-const TESTBENCH = process.argv[2];   // http://localhost:3000 (checked out at 0.2 or 1.0)
-const ENDPOINT  = process.argv[3];   // http://localhost:8080/exist/apps/<abbrev>/api/reconcile
-const OUT       = process.argv[4] ?? 'testbench-result';
-
-const browser = await chromium.launch();
-const page = await browser.newPage();
-page.on('console', m => console.log('[page]', m.text())); // surfaces fetch/CORS errors
-await page.goto(TESTBENCH, { waitUntil: 'networkidle' });
-// TODO (from codegen): fill the endpoint field and submit, e.g.
-//   await page.getByRole('textbox').first().fill(ENDPOINT);
-//   await page.getByRole('button', { name: /test|submit|go/i }).click();
-await page.waitForLoadState('networkidle');
-await page.screenshot({ path: `${OUT}.png`, fullPage: true });
-await import('fs').then(fs => fs.writeFileSync(`${OUT}.txt`, await page.evaluate(() => document.body.innerText)));
-await browser.close();
-```
-
-Treat a scrape failure as "inconclusive", not "pass". A failing fetch usually appears in the page
-console as a CORS/network error — that's why the console is logged. Run it for **both** 0.2 and 1.0.
+The driver spec depends on the bench's DOM (`#endpointField`, `.form-group.has-success`,
+`input[placeholder="Name"]` / `"Entity to reconcile"`, the `.list-group-item` result rows). If the
+bench changes, `npx cypress open` with `KEEP_SPEC=1` and fix `assets/testbench-run.cy.js` there —
+that is far quicker than re-deriving selectors from `curl` output, and the screenshots it produces
+are the artifact. Do **not** fall back to a Playwright scrape: whether the page has rendered a
+result is exactly what Cypress's retry/visibility semantics get right, and a "screenshot taken"
+Playwright script happily records an empty page as a pass.
 
 ## Recommended combination
 
 - Every iteration: Cypress API tests + JSON-Schema validation + `cors-check.sh` (fast, headless).
-- Before "done": the **local** testbench for **both** 0.2 and 1.0 (human-reviewed or Playwright),
-  plus one run against a freshly recreated container / `jinks update --all`.
+- Before "done": the **local** testbench for **both** 0.2 and 1.0
+  (`scripts/run-testbench-cypress.sh`, saving the artifacts), plus one run against a freshly
+  recreated container / `jinks update --all`.

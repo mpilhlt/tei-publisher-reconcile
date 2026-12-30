@@ -71,7 +71,10 @@ are green as of `2026-12-30`.
     profile;
   - the GUI Cypress test (`test/cypress/e2e/gui/annotate-reconciliation.cy.js`) and
     `doc/testbench-runs/` exist only locally, since they depend on the demo app's `tp-reconc`
-    abbreviation and demo data.
+    abbreviation and demo data. The shipped API test still hardcodes one demo path
+    (`/db/apps/tp-reconc/data/registers/persons.xml`); its other fixtures already use
+    `Cypress.config('baseUrl')`, so deriving that one from the base URL would make the profile's
+    suite runnable in any generated app.
   Decide whether the published profile should also ship the GUI test (parameterized by abbrev) or
   whether the local-only split stays.
 - **`docker/README.md` documents the image tag convention**, but published images are still
