@@ -307,15 +307,25 @@ base `existdb/teipublisher` image kept) — surfaced four more real bugs, all no
   directly, not just via `annotate`.
 - **Entity mentions in the annotate view aren't clickable at all** (no `.annotation`/
   `.annotation-authority` styling or click handlers anywhere on the page, even though the raw TEI
-  markup and manifest look fine). Root cause: `base10`'s own app-generation hook
-  (`teip:custom-odd-install` in its `setup.xql`) unconditionally stamps a **blank** starter ODD
-  over any profile-declared-but-not-yet-present `resources/odd/<name>.odd` on `jinks create` —
-  independent of `extends` order or whether `jinntap` is included — discarding every
-  `cssClass="annotation ... authority"` rule in `annotate`'s `annotations.odd` before the app is
-  even usable once. The Jinks-registered profile copy stays correct throughout; only the
-  generated app's own copy is affected. Fixed the same way as the `tei-publisher-lib`/roaster
-  fixes below: `entrypoint.js`'s `restoreAnnotationsOdd()` re-PUTs the real file right after
-  `createApp()`, before the ODD recompile step.
+  markup and manifest look fine). This one took much longer than it should have, and the first
+  diagnosis was wrong: `base10`'s app-generation hook (`teip:custom-odd-install` in `setup.xql`)
+  *appeared* to unconditionally stamp a **blank** starter ODD over any profile-declared
+  `resources/odd/<name>.odd` on `jinks create`, discarding every `cssClass="annotation ...
+  authority"` rule in `annotate`'s `annotations.odd`. It was worked around by having
+  `entrypoint.js`'s `restoreAnnotationsOdd()` re-PUT the real file after `createApp()`. **The real
+  root cause was on our side: `.odd` was missing from the upload Content-Type maps**, so the
+  profile's ODD landed in the Jinks registry as a *binary* eXist resource
+  (`application/octet-stream`). Jinks faithfully copies that resource type into the generated app;
+  `teip:custom-odd-install` then fails its `doc-available()` check — the file exists, it just isn't
+  an XML document — and stamps `resources/odd/template.odd.xml` over it. That starter's
+  `<schemaSpec source="teipublisher.odd"/>` refers to *itself*, so once `teipublisher.odd` (not only
+  `annotations.odd`) went binary, `odd:get-compiled` recursed into the starter until the JVM threw
+  `java:java.lang.StackOverflowError`: `jinks update --reinstall` died with a bare 500 from
+  `/api/generator/<app>/deploy`, and the app was left unroutable (`XQST0059` on
+  `transform/<odd>-web-module.xql`) while a later plain `jinks update` only reported "No changes
+  detected". `.odd` (and `.html` templates) now map to `application/xml` in `entrypoint.js` and
+  `ci-bootstrap-profile.sh`, `upload-profile.sh` verifies after every upload that each ODD really is
+  an XML resource, and `restoreAnnotationsOdd()` stays as defence in depth.
 - **`GET /api/reconcile/v0.2` (or any path merely *starting with* a declared route) wrongly
   matches that route** instead of 404ing — `router:create-regex` in the bundled `roaster` package
   built path-matching regexes anchored only at the start, never the end (upstream issue
@@ -341,7 +351,7 @@ their current upstream — see the `fork_rebases_aug2026` project memory) rebuil
 caught two more real bugs, plus a follow-up security review of `reconcile/` and the annotate
 editor's client code found three more — all five now fixed and baked into `0.1.3`:
 - **XQPST0003/err:XPDY0002 "Undefined context sequence for 'child::{}id'" breaking `POST /api/odd`
-  for every single ODD/output-mode combination**, entirely unrelated to the ODD-stub bug above — a
+  for every single ODD/output-mode combination**, entirely unrelated to the ODD problem above — a
   raw, unescaped `<pb-param ...>` tag and a live single-brace `{id}` accidentally landed inside a
   doc comment sitting *inside* `tei-publisher-lib`'s `model:map()`, in the exact region that's a
   real XQuery direct element constructor representing generated code (the file's own `{{ }}`

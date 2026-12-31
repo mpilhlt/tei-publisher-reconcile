@@ -41,11 +41,11 @@ labelled with that tag).
 - **Three operational differences, all now handled:**
   - `/exist/apps/jinks/` answers **302** (to `browse.html`) instead of 200, so readiness probes must
     follow redirects.
-  - `jinks update <app> --reinstall` re-stubs `resources/odd/annotations.odd` with base10's blank
-    starter ODD, exactly as app *creation* does (10344 → 1324 bytes, and zero
-    `annotation … authority` cssClasses in `/api/parts` output). The entrypoint's restore ran on
-    first boot only, so a reinstalled app silently lost all entity markup; it now runs on every
-    boot, before the ODD recompile. **Root cause found later:** `.odd` was missing from the upload
+  - `jinks update <app> --reinstall` used to leave `resources/odd/annotations.odd` as base10's
+    blank starter ODD (10344 → 1324 bytes, and zero `annotation … authority` cssClasses in
+    `/api/parts` output). The entrypoint's restore ran on first boot only, so a reinstalled app
+    silently lost all entity markup; it now runs on every boot, before the ODD recompile. **Root
+    cause found later:** `.odd` was missing from the upload
     Content-Type map, so the registry copy was stored as a *binary* eXist resource; Jinks propagates
     that resource type into the app, base10's `teip:custom-odd-install` hook then fails its
     `doc-available()` check and stamps the starter — whose `<schemaSpec source="teipublisher.odd"/>`

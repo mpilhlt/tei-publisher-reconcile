@@ -146,8 +146,8 @@ mirrors its upstream's `main`/`master` unmodified, so browsing to the bare repo 
 
 | Fork | Upstream | Branch(es) | What's patched |
 |---|---|---|---|
-| [tei-publisher-jinks](https://github.com/mpilhlt/tei-publisher-jinks/tree/feature/reconcile) | [eeditiones/jinks](https://github.com/eeditiones/jinks) | `feature/reconcile` | The `annotate` profile's reconciliation-client wiring (connector config, field mapping, `keyMap` fixes) and a `forms` profile fix (missing `features.forms.enabled`). Does **not** yet include a fix for the `base10` ODD-stub bug below — that's still only worked around downstream. |
-| [tei-publisher-components](https://github.com/mpilhlt/tei-publisher-components/tree/feature/reconcile) | [eeditiones/tei-publisher-components](https://github.com/eeditiones/tei-publisher-components) | `feature/reconcile` | `pb-authority-lookup`'s connectors (`ReconciliationService`, GND, GeoNames), 0.2/1.0-draft protocol support, several client-side fixes. |
+| [tei-publisher-jinks](https://github.com/mpilhlt/tei-publisher-jinks/tree/feature/reconcile) | [eeditiones/jinks](https://github.com/eeditiones/jinks) | `feature/reconcile` | The `annotate` profile's reconciliation-client wiring (connector config, field mapping, `keyMap` fixes), a `forms` profile fix (missing `features.forms.enabled`), the faithful register-copy contract in `base10` (`source`/`synced` provenance, `idno`/`ptr` identifiers, entry links), and the `@key`/`@ref` first-resolvable-id resolution in `teipublisher.odd`. |
+| [tei-publisher-components](https://github.com/mpilhlt/tei-publisher-components/tree/feature/reconcile) | [eeditiones/tei-publisher-components](https://github.com/eeditiones/tei-publisher-components) | `feature/reconcile` | `pb-authority-lookup`'s connectors (`ReconciliationService`, GND, GeoNames), 0.2/1.0-draft protocol support, and client-side fixes: a prefixed connector is only asked about ids it could have produced (`accepts`/`stripPrefix`, instead of mangling a foreign id into `geonameId=-places-233`), and an id-only `getRecord()` result is no longer mistaken for "the source answered" (no nameless local copies, no shadowing a later connector). |
 | [tei-publisher-lib](https://github.com/mpilhlt/tei-publisher-lib/tree/feature/reconcile) | [eeditiones/tei-publisher-lib](https://github.com/eeditiones/tei-publisher-lib) | `feature/reconcile` | One fix: `model:map()` wrote a duplicate `@data-tei` attribute when one already existed. |
 | [tei-publisher-roaster](https://github.com/mpilhlt/tei-publisher-roaster/tree/feature/reconcile) (roaster) | [eeditiones/roaster](https://github.com/eeditiones/roaster) | `feature/reconcile` | A route-matching fix (unanchored regex; trailing-slash tolerance). |
 | [tei-publisher-app](https://github.com/mpilhlt/tei-publisher-app/tree/feature/reconcile) | [eeditiones/tei-publisher-app](https://github.com/eeditiones/tei-publisher-app) | `feature/reconcile` | Docs only — the `reconcile` profile's documentation pages, since that's where TEI Publisher's public docs site content actually lives. |
@@ -182,22 +182,21 @@ the exact line changed, not just here and in commit messages:
   [`docker/README.md`](docker/README.md#verified-end-to-end) ("`GET /api/reconcile/v0.2` 404s
   instead of matching the manifest route"), not currently a standalone Cypress assertion.
 
-**Known gap, not yet fixed upstream:** `base10`'s own `setup.xql` (present unmodified in the
-`tei-publisher-jinks` fork, i.e. this bug is real in `eeditiones/jinks` too, not just the demo
-image's base) unconditionally overwrites any profile-declared `"odds"` entry with a **blank**
-starter ODD on a fresh `jinks create`, regardless of whether the declaring profile — `annotate`
-here — already ships real content at that path. This silently discards every
-`cssClass="annotation ... authority"` rule `annotations.odd` defines, which is what makes entity
-mentions clickable in the annotation editor at all. **The only fix that exists today is a
-workaround in this repo's own `docker/entrypoint.js`** (`restoreAnnotationsOdd()`, re-PUTs the real
-file right after app creation) — *not* a fix in the `tei-publisher-jinks` fork itself, so a PR from
-that fork as it stands would **not** resolve this for anyone using Jinks directly (outside this
-project's Docker automation). Properly fixing `base10/setup.xql` there is deliberately deferred:
-doing so would also mean revisiting whether `docker/entrypoint.js`'s workaround becomes redundant
-(and either removing it or keeping it as a defensive no-op), then rebuilding and re-running the
-full container regression suite against that change — real, but out of scope for now. Full
-investigation and root-cause details in [`docker/README.md`](docker/README.md)'s troubleshooting
-log.
+**Resolved — and it was our bug, not `base10`'s.** For a while this was filed as an unexplained
+upstream issue: `base10`'s `teip:custom-odd-install` hook (`setup.xql`) appeared to overwrite
+profile-declared `"odds"` entries with a blank starter, discarding every
+`cssClass="annotation ... authority"` rule `annotations.odd` defines. The real cause was on the
+upload side: `.odd` was missing from the upload Content-Type maps, so a profile ODD landed in the
+Jinks registry as a **binary** eXist resource. Jinks copies that resource type into the generated
+app, `teip:custom-odd-install` then fails its `doc-available()` check — the file exists, it just
+isn't an XML document — and stamps `resources/odd/template.odd.xml` over it. That starter's
+`<schemaSpec source="teipublisher.odd"/>` refers to *itself*, so for `teipublisher.odd` (not only
+`annotations.odd`) `odd:get-compiled` recursed until the JVM threw `StackOverflowError`: a bare
+500 from `/api/generator/<app>/deploy`, and an unroutable app. `docker/entrypoint.js` and
+`scripts/ci-bootstrap-profile.sh` now map `.odd` to `application/xml`, and
+`scripts/upload-profile.sh` verifies after every upload that each ODD really is an XML resource.
+`restoreAnnotationsOdd()` stays as defence in depth, not as the fix. Full investigation in
+[`docker/README.md`](docker/README.md)'s troubleshooting log.
 
 ## Conformance
 

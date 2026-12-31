@@ -58,7 +58,9 @@ module + handler namespace prefix, and roaster mounts them all.
 
 - **Server profile** `profiles/reconcile/`
   - `config.json` — manifest. Declares the API and dependencies:
-    `depends: ["base10", "registers"]`
+    `depends: ["base10"]` — `registers` is *optional*: it supplies the browse pages, and the
+    service reaches the same data through `base10`'s register API, so an app without it still
+    reconciles (one with it just also has something to browse).
     `api: [{ "prefix": "reconc", "id": "http://teipublisher.com/api/reconcile",
              "path": "reconcile-api.xql", "spec": "reconcile-api.json" }]`
   - `modules/reconcile-api.tpl.json` — OpenAPI 3.0.3 spec (Jinks **template** → `reconcile-api.json`).
@@ -173,6 +175,19 @@ the running code is the new code before debugging logic.
   read access in general.
 - **Advertise both versions** in the manifest `versions` and make each version's responses conform
   (query shape differs; `type_strict` removed in 1.0).
+- **A local register entry is a shallow copy, and the agreement is enforced in code, not by
+  convention.** Creating an entry from an external authority copies *identity + human-editable TEI
+  prose* only: the authority id as technical metadata (`<idno type="GND">` with a normalized
+  `d-nb.info` URI, `<ptr type="{prop}">` for URI-valued extras, `<idno type="{prop}">` for other
+  scalars), provenance attributes `@source`/`@synced` on the entry itself, and nothing else — no
+  copy of the authority's internal record, because the authority stays the source of truth for what
+  it owns. Matching is `rapi:entry-link` (a stored `<ptr>` target, else a GND-derived URL, else the
+  raw id), which is what `fields="ref=id,key=label,link=link"` writes into the *document* as
+  `@ref`/`@key`/`@link`; older `@key`-only documents still resolve because the stylesheet takes the
+  first of `@ref`/`@key` that actually resolves to an entry. Pinned by
+  `base10/test/xqsuite/registers-copy.xqm` (22 cases), `base10/test/cypress/e2e/api/registers.cy.js`
+  and `annotate/test/cypress/e2e/gui/annotate-register-editor.cy.js` — change the contract there
+  first, then the code.
 - **Definition of done is not "curl works"** — see below.
 
 ---
@@ -371,9 +386,10 @@ Host is Linux (WSL/Ubuntu or native Arch) using **podman**, not docker.
 - **Server profile name / dir** — defaulted `reconcile`. Reason: matches the API and is short.
 - **Handler prefix / api id / route** — `reconc` / `http://teipublisher.com/api/reconcile` /
   `…/api/reconcile`. Reason: short, self-documenting, mirrors `dts`/`registers` conventions.
-- **`depends`** — `["base10", "registers"]`. Reason: `base10` is required; `registers` holds the
-  person/place/org/work authorities a reconciliation service matches against. Drop `registers` if
-  you reconcile against something else.
+- **`depends`** — `["base10"]`. Reason: `base10` is required and carries the register API the
+  service reads. `registers` (the person/place/org/work browse pages) is deliberately *not* a
+  dependency — the profile works against whatever `base10` registers exist, and the demo app that
+  wants the browse UI lists `registers` in its own `extends`.
 - **Image pin** — `:11.0.2` over `:latest`. Reason: reproducibility.
 
 ---
