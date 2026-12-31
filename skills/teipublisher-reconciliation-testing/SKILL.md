@@ -100,6 +100,28 @@ then that you re-ran `jinks update <app>`; remember **`.tpl.*` files must be reg
 template expands — uploading the raw `.tpl.json` does nothing on its own. **Confirm the running
 code is the new code before debugging logic.**
 
+## The same gates run in CI, against a throwaway app
+
+`.github/workflows/ci.yml` reproduces the loop from a stock container and no cached state, so the
+scripts it uses are the ones to reach for when a green run locally disagrees with CI:
+
+| script | what it does |
+| --- | --- |
+| `scripts/ci-install-roaster.sh <xar> [server]` | replaces the roaster package bundled with the image with a build of this project's fork (`fix/roaster-1.x-route-regex`), restarting is the caller's job |
+| `scripts/ci-bootstrap-profile.sh [server] [profile-dir]` | uploads a profile tree into a fresh Jinks server's `/db/apps/jinks/profiles/<name>` (pre-creating the collections; a plain PUT cannot) |
+| `scripts/ci-assemble-checkout.sh <abbrev> <dir> [server]` | assembles a runnable Cypress project from the deployed app, without needing `jinks update --sync` |
+| `scripts/ci-run-xqsuite.sh <abbrev> [server]` | composes and runs the XQSuite modules, failing on a compile error rather than on a `failures="0"` grep |
+
+**Why the roaster swap is not optional in CI:** two behaviours the suite pins are not in any
+released roaster build — route anchoring (`/api/reconcile/v0.2` must not be answered by the
+manifest route) and RFC 6839 structured syntax suffixes in request `Content-Type`s
+(`application/reconciliation.v1+json`). Against the image's bundled build the outer repo's CI
+failed on exactly those two, plus one test bug (the flyout XSS spec hardcoded
+`/db/apps/tp-reconc/...`, so in CI - where the app is `tp-reconc-ci` - its XQuery update was a
+silent no-op and the assertion passed by accident). Note that installing ours *next to* the bundled
+package is silently inert; the script uninstalls the bundled one first, exactly like
+`docker/entrypoint.js` does.
+
 ## Bring up the platform
 
 The host is Linux (WSL/Ubuntu or native Arch) using **podman** (drop-in for docker).

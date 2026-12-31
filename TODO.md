@@ -319,6 +319,55 @@ a paper cut worth fixing deliberately rather than by accident:
   and by `annotate-register-editor.cy.js`, which now asserts the saved entry comes back as
   `work-<number>` and deletes it afterwards (it also leaked one `work-NEW` entry per run before).
 
+## CI: what each repository's runs actually cover
+
+Four repositories, four different reasons a red check was showing — only one of them was a bug
+in this project's own code.
+
+- **`tei-publisher-reconcile` (outer).** Was red for two reasons, both fixed: the workflow pinned
+  `existdb/teipublisher:10.0.0` (a stale claim that it matched AGENTS.md, which has been on
+  11.0.2) whose bundled roaster 1.11.0 answered `/api/reconcile/v0.2` with the manifest and
+  rejected `application/reconciliation.v1+json` request bodies; and the flyout XSS spec edited
+  `/db/apps/tp-reconc/...`, so in CI - where the generated app is `tp-reconc-ci` - its XQuery update
+  matched nothing and the assertion passed by accident. The job now builds this project's roaster
+  fork (`fix/roaster-1.x-route-regex`) and swaps it into the container via
+  `scripts/ci-install-roaster.sh` (uninstall the bundled build first - installing next to it is
+  silently inert), and the spec derives the collection and the REST endpoint from
+  `Cypress.config('baseUrl')`. Green: 73/73 reconcile.cy.js, XQSuite and CORS.
+- **`tei-publisher-app`.** `build (release, ...)` failed on "application responds" with nothing but
+  "status != 200", while `build (6.4.0, ...)` passed. The smoke test now reports the effective URL
+  and the response headers/body, which made the answer obvious: `release` now resolves to eXist
+  6.4.2, whose `conf.xml` disables the builtin `xslfo` module by default (with jndi/mail/sql -
+  rendering FO can read arbitrary files and URLs). `modules/lib/api/document.xql` imports it
+  unconditionally and the roaster API router imports *that* module for every route, so on 6.4.2 the
+  whole app fails to compile and even the landing page answers `400 err:XQST0059`. Reproduced
+  locally with the *same* xars (this branch's build + released roaster 1.12.1, jinks-templates
+  1.4.2, tei-publisher-lib 6.1.2): 200 on 6.4.0 and 6.4.1, 400 on 6.4.2. The matrix therefore gates
+  on 6.4.0/6.4.1 and keeps `release`/`latest` as non-gating rows. **Still open for the product**:
+  either enable the module in the image (it is a deliberate security default upstream - mind who
+  may submit queries) or move PDF rendering off the module the router imports for every route.
+- **`tei-publisher-jinks`.** Its `jinks` workflow only runs on `main`/`release/**`/tags and on
+  pull requests; the fork's own runs are therefore all Dependabot, while the real CI runs happen in
+  `eeditiones/jinks` on the PR (now eeditiones/jinks#386). Two failures there, in both the 6.4.0
+  and `release` rows: (1) `api-constraints.cy.js` counted the reconciliation service's
+  `POST /api/reconcile`, `/match` and `/extend` as unprotected writes — fixed by listing them with
+  the other public POSTs (they only read registers/documents, and the spec requires the service to
+  be usable unauthenticated); (2) `profile-dependencies.cy.js` - a spec added upstream *after* this
+  branch's merge base - fails identically on upstream `main`, so it is not ours: the generator's
+  `POST /api/generator` answers `500` with `Write permission is not granted on the Collection` from
+  `modules/cpy.xql:207` (the app it creates is not writable by the logged-in user). Worth an
+  upstream issue: it also means a non-admin user cannot generate an app.
+- **`tei-publisher-components`.** The repo's own CI is green for this branch (52889720430). The only
+  reds are `Dependabot Updates` on `master`, which is Dependabot's updater failing, not a test: it
+  cannot produce an update for the `tar` security advisory without downgrading
+  `@semantic-release/changelog` 6.0.3 -> 5.0.1, and says so explicitly ("Add an override/resolution
+  to pin tar to a non-vulnerable version"). Note that the only `tar` in the lockfile is already
+  `node_modules/npm/node_modules/tar` **7.5.11**, i.e. the patched version, incoming as one of
+  npm's `inBundle` dependencies - which is exactly the shape Dependabot cannot update, so the alert
+  is effectively satisfied and the red run is updater noise. If it should stop, the choice is an
+  npm `overrides` entry for `tar` (plus a regenerated lockfile) or dismissing the alert; neither is
+  a change to test code.
+
 ## Lower priority
 
 - **A POST with no body at all (`/api/reconcile`, no `Content-Type`, no payload) answers `500
