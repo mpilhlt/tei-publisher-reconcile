@@ -17,6 +17,16 @@
 # Run:
 #   podman run -d --name tp-reconc-demo -p 8080:8080 tp-reconc-demo
 
+# --- Stage: the pinned TEI Publisher release everything is built on -----------------------
+# Named, because two stages start from it: the final image below, and the conf.xml hardening
+# stage (which needs a shell - neither this image nor the final one has one).
+# Fully-qualified (not the short "existdb/teipublisher:11.0.2"): rootless podman on hosts with
+# no containers-registries.conf / no docker.io unqualified-search-registries entry refuses to
+# guess the registry for short names and fails the build outright. Same fix already applied to
+# skills/teipublisher-reconciliation-testing/scripts/up.sh - see the local_env_node_podman
+# project memory.
+FROM docker.io/existdb/teipublisher:11.0.2 AS teipub
+
 # --- Stage: source of the Node.js runtime we copy into the final (shell-less) image -------
 # Node 22, not 20: current dependency trees of jinks-cli/roaster pull undici 8, which needs
 # Node >= 22.19 (it uses zlib's zstd support), and jinks-cli itself documents Node >= 22.
@@ -95,13 +105,24 @@ WORKDIR /src
 COPY tei-publisher-lib/ ./
 RUN ant xar
 
+# --- Stage: apply eXist 6.4.2's module restrictions to the base image's conf.xml ------------
+# RUN needs a shell, which neither the TEI Publisher image nor the final stage has, so the
+# rewrite happens in a normal node image and only the resulting file is copied back. What and
+# why is in docker/harden-conf.js; the second invocation is a check that fails the build if the
+# transform did not take, instead of shipping an image that only *looks* hardened.
+FROM docker.io/library/node:22-slim AS confhard
+COPY docker/harden-conf.js /tmp/harden-conf.js
+COPY --from=teipub /exist/etc/conf.xml /tmp/conf.xml
+RUN node /tmp/harden-conf.js /tmp/conf.xml \
+ && node /tmp/harden-conf.js /tmp/conf.xml --check
+
 # --- Final stage ----------------------------------------------------------------------------
-# Fully-qualified (not the short "existdb/teipublisher:11.0.2"): rootless podman on hosts with
-# no containers-registries.conf / no docker.io unqualified-search-registries entry refuses to
-# guess the registry for short names and fails the build outright. Same fix already applied to
-# skills/teipublisher-reconciliation-testing/scripts/up.sh - see the local_env_node_podman
-# project memory.
-FROM docker.io/existdb/teipublisher:11.0.2
+FROM teipub
+
+# The base image's own conf.xml has jndi/mail/sql/xslfo enabled - it is the stock eXist 6.4.0
+# file, byte for byte, so nothing TEI Publisher specific lives in it - and this replaces it with
+# the equivalent of 6.4.2's. See docker/README.md ("Hardening conf.xml like eXist 6.4.2").
+COPY --from=confhard /tmp/conf.xml /exist/etc/conf.xml
 
 # Bring in a real Node.js runtime - copy the whole /usr/local tree (not just the `node`
 # binary) so npm's own supporting files come along too. Confirmed empirically to run

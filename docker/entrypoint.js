@@ -65,13 +65,21 @@ function basicAuthHeader(user, pass) {
   return `Basic ${Buffer.from(`${user}:${pass}`).toString('base64')}`;
 }
 
+// node's fetch has no timeout of its own, so a wedged server turns into a boot that hangs (or dies
+// with a bare "TypeError: fetch failed" the moment the socket drops) instead of one that retries.
+// Observed: on first boot, right after `jinks create`, the ODD recompile POST never returned while
+// an unrelated request was aborted mid-flight; every request here is to localhost, so generous
+// per-request limits cost nothing in the normal case.
+const QUICK_TIMEOUT = 120000; // single small file, a metadata read, a readiness probe
+const RECOMPILE_TIMEOUT = 300000; // a full ODD recompile really is minutes' worth of work
+
 async function waitReady(timeoutMs = 180000) {
   const url = `${JINKS_SERVER}/`;
   const deadline = Date.now() + timeoutMs;
   log(`waiting for ${url} ...`);
   for (;;) {
     try {
-      const res = await fetch(url);
+      const res = await fetch(url, { signal: AbortSignal.timeout(QUICK_TIMEOUT) });
       if (res.status === 200) {
         log('eXist is ready.');
         return;
@@ -88,7 +96,9 @@ async function waitReady(timeoutMs = 180000) {
 
 async function isAppInitialized() {
   try {
-    const res = await fetch(`${BASE}/exist/apps/${APP_ABBREV}/api/reconcile`);
+    const res = await fetch(`${BASE}/exist/apps/${APP_ABBREV}/api/reconcile`, {
+      signal: AbortSignal.timeout(QUICK_TIMEOUT),
+    });
     return res.status === 200;
   } catch {
     return false;
@@ -104,6 +114,7 @@ async function runXQuery(query) {
       Authorization: basicAuthHeader(ADMIN_USER, ADMIN_PASS),
     },
     body: envelope,
+    signal: AbortSignal.timeout(QUICK_TIMEOUT),
   });
   const text = await res.text();
   if (!res.ok || text.includes('<exception>')) {
@@ -470,6 +481,117 @@ async function restoreAnnotationsOdd() {
   log('re-applied annotate\'s annotations.odd (base10 stubs any ODD that is not stored as XML; idempotent)');
 }
 
+// The base image's own demo apps ("tei-publisher", "tp-serafin", "tp-workbench") were generated
+// from a profile set that predates the 6.4.2 fix: their modules/lib/api/document.xql imports the
+// XSL-FO module *statically* -
+//
+//     import module namespace xslfo="http://exist-db.org/xquery/xslfo" at "java:org.exist...";
+//
+// - so with the module unavailable (docker/harden-conf.js, matching eXist 6.4.2's defaults) the
+// module does not compile, and because modules/lib/api.xql imports it, *every* route of those apps
+// answers 400 with err:XQST0059 - not just /api/document/{id}/pdf. Upstream base10 fixed this
+// (util:import-module + function-lookup inside try/catch, so only the PDF export fails); the copies
+// baked into this base image predate that commit, and this image must not depend on a newer base
+// image for something as cheap as rewriting one declaration. Our own generated app already comes
+// from the fixed profile, so the discovery below simply never matches it.
+//
+// Rewriting in place, guarded by exact strings, so an unknown variant is left alone and reported
+// instead of being half-patched. Idempotent (a file without the static import is skipped), which is
+// also why it can disappear without a trace once TP 11.x ships apps generated from the fixed
+// profile: then nothing matches and this function does nothing.
+const XSLFO_STATIC_IMPORT =
+  'import module namespace xslfo="http://exist-db.org/xquery/xslfo" at "java:org.exist.xquery.modules.xslfo.XSLFOModule";';
+const XSLFO_STATIC_CALL = 'let $output := xslfo:render($fo, "application/pdf", (), $config:fop-config)';
+const XSLFO_LAZY_CALL = `let $render := dapi:xslfo-render()
+                            let $output :=
+                                if (exists($render)) then
+                                    $render($fo, "application/pdf", (), $config:fop-config)
+                                else
+                                    error($errors:NOT_IMPLEMENTED, "PDF output via XSL-FO is not available: " ||
+                                        "the XSL-FO module (org.exist.xquery.modules.xslfo.XSLFOModule) is not enabled in eXist's conf.xml")`;
+const XSLFO_LAZY_HELPER = `(:~
+ : The render function of the XSL-FO module, or the empty sequence if the module is not
+ : enabled in conf.xml (eXist 6.4.2 ships it disabled). The module is imported at runtime, so
+ : this module still compiles without it and only the PDF export fails.
+ :)
+declare %private function dapi:xslfo-render() as function(*)? {
+    try {
+        util:import-module(
+            xs:anyURI("http://exist-db.org/xquery/xslfo"),
+            "xslfo",
+            xs:anyURI("java:org.exist.xquery.modules.xslfo.XSLFOModule")
+        ),
+        function-lookup(QName("http://exist-db.org/xquery/xslfo", "render"), 4)
+    } catch * {
+        ()
+    }
+};`;
+
+// Returns the patched source, or null when the file is not the expected variant.
+function enableLazyXslfo(source) {
+  const importLine = new RegExp(
+    '^import module namespace xslfo="[^"]*" at "java:org\\.exist\\.xquery\\.modules\\.xslfo\\.XSLFOModule";\\r?\\n',
+    'm'
+  );
+  if (!importLine.test(source) || !source.includes(XSLFO_STATIC_CALL)) return null;
+  let out = source.replace(importLine, '').replace(XSLFO_STATIC_CALL, XSLFO_LAZY_CALL);
+  const at = out.indexOf('declare function dapi:pdf(');
+  if (at < 0) return null;
+  out = `${out.slice(0, at)}${XSLFO_LAZY_HELPER}\n\n${out.slice(at)}`;
+  // The xslfo prefix is unbound now: any remaining qualified call would be a compile error.
+  return out.includes('xslfo:render') ? null : out;
+}
+
+// Escape a string for use inside an XQuery *double-quoted* string literal. The needle above is
+// full of double quotes (it is a literal import statement), and interpolating it raw terminates
+// the literal - observed as `err:XPST0003 unexpected token: http` at boot.
+function xqueryString(value) {
+  return value.replace(/"/g, '""');
+}
+
+async function patchStaticXslfoImport() {
+  // One string, one row per line: the REST service serialises a sequence of strings with no
+  // separator at all (verified), so the newlines have to be part of the value.
+  const list = (
+    await runXQuery(`
+      let $rows :=
+        for $app in xmldb:get-child-collections("/db/apps")
+        let $file := "/db/apps/" || $app || "/modules/lib/api/document.xql"
+        where util:binary-doc-available($file)
+          and contains(util:binary-to-string(util:binary-doc($file)), "${xqueryString(XSLFO_STATIC_IMPORT)}")
+        order by $app
+        return string-join(($app, $file), "\t")
+      return string-join($rows, codepoints-to-string(10))
+    `)
+  ).trim();
+  if (!list) return log('XSL-FO module: no app needs the lazy import patch');
+
+  for (const line of list.split('\n')) {
+    const [app, file] = line.split('\t');
+    const source = Buffer.from(
+      (await runXQuery(`util:binary-doc("${file}")`)).trim(),
+      'base64'
+    ).toString('utf8');
+    const patched = enableLazyXslfo(source);
+    if (!patched) {
+      log(`XSL-FO module: ${app} has an unrecognized document.xql variant - left untouched`);
+      continue;
+    }
+    // Stored through XQuery rather than a REST PUT: a PUT to an existing .xql is answered by
+    // *executing* the module (HTTP 400 "No function call details were provided"), and xmldb:store
+    // keeps the resource's owner/group/mode and its binary type - both verified on 11.0.2.
+    const payload = Buffer.from(patched, 'utf8').toString('base64');
+    await runXQuery(`
+      let $file := "${file}"
+      let $content := util:binary-to-string(xs:base64Binary("${payload}"))
+      return xmldb:store(
+        util:collection-name($file), util:document-name($file), $content, "application/xquery"
+      )
+    `);
+    log(`XSL-FO module: ${app}'s document.xql now imports the module lazily (only /pdf can fail)`);
+  }
+}
+
 // Applied on every boot, not just first boot, so restarting the container with a different
 // $PB_COMPONENTS_SOURCE takes effect without a full re-init.
 //
@@ -542,6 +664,10 @@ async function main() {
   });
   await logInstalledPackages();
 
+  // Independent of the app we generate, but before anything can request those apps: their
+  // document.xql must not carry a static import of a module this image disables in conf.xml.
+  await patchStaticXslfoImport();
+
   // Must happen before the app is generated: base10's manifest is what every generated app's
   // expath-pkg.xml inherits its dependencies from.
   await widenBase10RoasterDependency();
@@ -586,14 +712,21 @@ async function main() {
   // against the app-user's group membership - immediately after `jinks create` returns, that
   // membership hasn't always propagated yet (confirmed empirically: the identical request,
   // retried a few seconds later by hand, succeeds). Retry instead of trusting the first attempt.
+  // A *thrown* error counts as an attempt too: an aborted or dropped connection is as transient as
+  // a 401 here, and letting it escape main() would kill the container instead of retrying.
   let recompileStatus;
   for (let attempt = 1; attempt <= 5; attempt++) {
-    const recompile = await fetch(`${BASE}/exist/apps/${APP_ABBREV}/api/odd`, {
-      method: 'POST',
-      headers: { Authorization: basicAuthHeader(APP_USER, APP_PASS) },
-    });
-    recompileStatus = recompile.status;
-    if (recompileStatus === 200) break;
+    try {
+      const recompile = await fetch(`${BASE}/exist/apps/${APP_ABBREV}/api/odd`, {
+        method: 'POST',
+        headers: { Authorization: basicAuthHeader(APP_USER, APP_PASS) },
+        signal: AbortSignal.timeout(RECOMPILE_TIMEOUT),
+      });
+      recompileStatus = recompile.status;
+      if (recompileStatus === 200) break;
+    } catch (err) {
+      recompileStatus = `error: ${err.message}`;
+    }
     log(`recompile ODDs attempt ${attempt}: HTTP ${recompileStatus} - retrying...`);
     await new Promise(resolve => setTimeout(resolve, attempt * 1000));
   }

@@ -104,6 +104,52 @@ before anything compiles one of the app's API modules, which is why it happens f
 regression test for the observable half — a path that merely *starts* with a declared route must not
 be answered by it.
 
+### Hardening `conf.xml` like eXist 6.4.2
+
+The base image is the newest TEI Publisher release (`11.0.2`, 2026-11-18) and therefore pairs with
+eXist **6.4.0** — its `/exist/etc/conf.xml` is byte-identical to a stock 6.4.0 distribution, so the
+`jndi`, `mail`, `sql` and `xslfo` modules are all enabled. eXist **6.4.2** disables those four by
+default, with the reasoning quoted in `docker/harden-conf.js`: they connect to other hosts, or read
+files of the server, for whoever calls them. Rather than stay exposed until a 6.4.2-based TP release
+appears, the image applies that half of 6.4.2's hardening at build time:
+
+```bash
+node docker/harden-conf.js /exist/etc/conf.xml           # rewrite in place, idempotent
+node docker/harden-conf.js /exist/etc/conf.xml --check    # exit 1 if any is still enabled
+```
+
+It runs in the `confhard` stage (a normal `node:22-slim`, because neither the TEI Publisher image nor
+the final stage has a shell to run it in) and the result is copied over `/exist/etc/conf.xml`; the
+build fails if the `--check` pass does not come out clean. `.github/workflows/ci.yml` applies the
+same script to the CI container and then asserts that the four module URIs really are unimportable,
+before any test runs — the hardening is also what makes "our code does not depend on them" a fact
+the suite checks rather than an assumption.
+
+Only the module half is portable: `network-access-group` and `submission` are 6.4.2 *code*, not
+config, so they arrive with a future base image, not with this step.
+
+Two consequences worth knowing:
+
+- **On 6.4.0 the `java:` class hint still bypasses the restriction.** `util:import-module` for a
+  module removed from `conf.xml` fails as `err:XQST0059` when called with a URI only, but *succeeds*
+  when it names the class (`… , xs:anyURI("java:org.exist.xquery.modules.xslfo.XSLFOModule")`).
+  Measured on both: 6.4.0 → `IMPORTED`, 6.4.2 → `err:XQST0059`. That is precisely the loophole 6.4.2
+  closes, and it is why the CI assertion checks the URI-only form: that is the form an app module
+  without a location hint uses, and the only form a 6.4.0 server can be made to enforce.
+- **The base image's own demo apps need a one-line fix, which the entrypoint applies every boot.**
+  `tei-publisher`, `tp-serafin` and `tp-workbench` all carry the same `modules/lib/api/document.xql`
+  with a *static* `import module namespace xslfo=… at "java:…XSLFOModule";`. Because
+  `modules/lib/api.xql` (the shared router) imports that module, on 6.4.2 **every** route of those
+  apps would answer 400 `err:XQST0059` — not just `/api/document/{id}/pdf`. They were generated from
+  the `base10` profile bundled in the image, which predates the upstream fix (jinks `70c673c0`,
+  2026-12-23, on `main`, i.e. after `v11.0.2`). `entrypoint.js`'s `patchStaticXslfoImport()`
+  rewrites it into the lazy form (`util:import-module` + `function-lookup` in `try/catch`, so only
+  the PDF export can fail), keyed on exact strings so an unrecognized variant is reported instead of
+  half-patched. Our own app is skipped: it comes from this repo's fixed `base10`. Once the base image
+  ships apps generated from the fixed profile the function finds nothing and does nothing — it needs
+  no removal, only tidiness. Nothing is observable on 6.4.0 either way (see the class-hint note
+  above); the fix is there so the image behaves like the platform it is meant to preview.
+
 ## Run
 
 ```bash
@@ -444,6 +490,33 @@ note above), then verified from a fresh container on a clean volume:
   custom element upgrades, and the GUI suites fail while the API suites stay green. Restart, wait
   for `Ready:`, then run the GUI tests.
 
+### Current image: `2026-12-31-conf642` (eXist 6.4.2 module restrictions)
+
+Built from the same base as above plus the `confhard` stage and `patchStaticXslfoImport()`, and
+verified from a fresh container on a clean volume:
+
+- First boot: `disabled jndi, mail, sql, xslfo` at build time, then at run time the three bundled
+  apps are patched (`XSL-FO module: tei-publisher's / tp-serafin's / tp-workbench's document.xql now
+  imports the module lazily`), our own app is not (already lazy), `recompiled ODDs: HTTP 200`, and
+  `Ready:` — i.e. the hardening does not disturb ODD compilation, which is the one step that
+  touches nearly every module of the app.
+- A plain `podman restart` takes the skip paths (`no app needs the lazy import patch`, `already the
+  only installed version`, `already declares`) and all four apps answer again — the patch is
+  idempotent, not something that accumulates.
+- The four modules really are unimportable by URI (`jndi`/`mail`/`sql`/`xslfo` → `err:XQST0059`,
+  caught as `BLOCKED`); `/api/collection` answers 200 for `tp-reconc`, `tei-publisher`,
+  `tp-serafin` and `tp-workbench`, and the manifest answers 200.
+- XQSuite: all suites pass. Cypress: **98/98** (API 73 + 5 + 4, GUI 5 + 8 + 3). `cors-check.sh`:
+  green. Both local testbenches (1.0 and 0.2) pass — `result-2026-12-31-conf642.txt` and the
+  screenshots under `reconcile/doc/testbench-runs/{0.2,1.0}/2026-12-31-conf642-*`.
+- Still 98/98 after `jinks update tp-reconc --reinstall` **and** a container restart on the same
+  volume, so nothing above depends on state left over from the first boot.
+
+Known local-only noise, not image-related: running the checkout's *entire* Cypress tree (28 specs)
+hits the pre-existing reds in `authentication`, `documents`, `document-view`, `search` and
+`register-*` (they need fixtures/auth the profile doesn't set up), and Cypress eventually segfaults
+around spec 20 of 28; the six specs above are the ones this project maintains.
+
 One more log line is expected and **not** a bug: `pb-login`'s own `_checkLogin` component
 (`tei-publisher-components/src/pb-login.js`) issues an unauthenticated status-check POST to
 `/api/login/` on every page load to find out whether a session already exists; a `401 Wrong user
@@ -452,6 +525,13 @@ cookie elsewhere - it isn't evidence of a login problem.
 
 ## Known limitations / next steps
 
+- **PDF export (`/api/document/{id}/pdf`) answers 500 `variable $pm-config:fo-transform is not
+  set`** in this image. Pre-existing and unrelated to the `conf.xml` hardening: it is identical with
+  the original static `xslfo` import and with the lazy one, and on both the hardened and the stock
+  container. The generated `modules/pm-config.xql` declares a `web` transform but no `fo` one — no
+  FO output model is compiled for `teipublisher.odd` here — so the route fails before it ever
+  reaches XSL-FO. Everything else, including the HTML/EPUB routes that share this module, works.
+  No gate exercises PDF output, so this is noted rather than fixed.
 - Setup happens at container *first boot*, not baked into the image layers — simpler and more
   robust given the base image has no shell to run setup *during* `docker build`, at the cost of
   a slower first start. True build-time baking is possible (e.g. via a `docker commit`-based

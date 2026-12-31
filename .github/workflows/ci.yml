@@ -56,6 +56,19 @@ jobs:
         run: |
           docker run -d --rm --name teipub -p 8080:8080 "$TEIPUB_IMAGE"
 
+      # The image is pinned to :11.0.2, whose eXist is 6.4.0 - it still enables the jndi, mail,
+      # sql and xslfo modules that 6.4.2 disables by default. Apply the same restriction here
+      # (the same script the demo image runs at build time) so the suite proves this project's
+      # code does not depend on them, instead of that being an assumption we only discover as
+      # wrong when the base image moves. The next step restarts the container, which is when
+      # eXist reads the new conf.xml.
+      - name: Harden conf.xml like eXist 6.4.2
+        run: |
+          docker cp teipub:/exist/etc/conf.xml ./conf.xml
+          node docker/harden-conf.js ./conf.xml
+          xmllint --noout ./conf.xml
+          docker cp ./conf.xml teipub:/exist/etc/conf.xml
+
       # The stock image's bundled roaster is missing two fixes the reconciliation suite
       # pins: route anchoring (/api/reconcile/v0.2 must not be answered by the manifest
       # route) and structured syntax suffixes in request Content-Types
@@ -94,6 +107,27 @@ jobs:
           until curl -sSL -o /dev/null -w '%{http_code}' http://localhost:8080/exist/apps/jinks/ 2>/dev/null | grep -q 200; do
             echo "Still waiting..."
             sleep 3
+          done
+
+      # Guard against the hardening step above silently doing nothing: assert the four module
+      # URIs really are unimportable *before* trusting any test that runs after this point.
+      # (Only the URI-only form is checked: on 6.4.0 an import that names the Java class still
+      # resolves, while 6.4.2 also forbids that - so this is the part of the restriction a
+      # 6.4.0 server can enforce, and it is the form an app module without a location hint uses.)
+      - name: Verify the disabled modules are unavailable
+        run: |
+          query() {
+            curl -s -u admin: -H 'Content-Type: application/xml' \
+              --data-binary "<query xmlns=\"http://exist.sourceforge.net/NS/exist\" wrap=\"no\"><text><![CDATA[$1]]></text></query>" \
+              http://localhost:8080/exist/rest/db
+          }
+          for module in jndi mail sql xslfo; do
+            answer=$(query "try { util:import-module(xs:anyURI(\"http://exist-db.org/xquery/$module\"), \"$module\", ()), \"ENABLED\" } catch * { \"BLOCKED\" }")
+            echo "$module: $answer"
+            if ! echo "$answer" | grep -q BLOCKED; then
+              echo "::error::the $module module is still importable - the conf.xml hardening did not take effect"
+              exit 1
+            fi
           done
 
       - name: Upload reconcile profile source into the Jinks server

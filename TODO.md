@@ -58,6 +58,78 @@ labelled with that tag).
 - **The published images (`:0.1.3`, `:latest`) still contain the 10.0.0 build** and only move to
   this one when a release is cut.
 
+## eXist 6.4.2: hardening the local test/demo images (temporary)
+
+eXist **6.4.2** disables four builtin modules by default and forbids importing them even by naming
+their Java class, restricts `http:send-request` to the `network-access-group`
+(`system-network`), and makes filesystem access dba-only. This project's own code is indifferent to
+all of it (verified: no `at "java:"`, no `http:`/`file:`/`process:`/`xslfo:`, and `base10` already
+imports optional modules lazily and runs network operations from a setgid `api-network.xql`), so
+nothing had to change in `reconcile`/`annotate`. The *images* are a different matter, though, and
+two things are deliberately temporary — remove them when the platform moves on:
+
+- **`docker/harden-conf.js` applies the module half of 6.4.2's `conf.xml` to the 6.4.0 base image.**
+  `existdb/teipublisher:11.0.2` (the newest release, 2026-11-18) bundles eXist **6.4.0**, whose
+  `conf.xml` is byte-identical to a stock 6.4.0 distribution, i.e. `jndi`, `mail`, `sql` and
+  `xslfo` are all enabled. Rather than stay exposed until a 6.4.2-based TP release exists, the image
+  strips those four `<module>` elements at build time (idempotent, self-checking, `--check` mode),
+  and `.github/workflows/ci.yml` applies the same script to the CI container plus an assertion that
+  the four module URIs really are unimportable before any test runs. The point is as much the
+  assertion as the hardening: it turns "our code does not depend on them" from an assumption into
+  something the suite proves on every run. Only the *module* half can be retrofitted — the network
+  and `submission` restrictions are 6.4.2 **code**, not config, and arrive with the base image.
+  Note the limit of this on 6.4.0: `util:import-module` **with a `java:` class hint still resolves**
+  even for a module removed from `conf.xml` (measured on both: 6.4.0 → `IMPORTED`, 6.4.2 →
+  `err:XQST0059`), so a static `at "java:…"` import keeps working here. That is exactly why the
+  next item exists.
+- **`docker/entrypoint.js` rewrites the base image's own demo apps' `document.xql` on every boot**
+  (`patchStaticXslfoImport()`). `tei-publisher`, `tp-serafin` and `tp-workbench` all carry the same
+  `modules/lib/api/document.xql` that imports the XSL-FO module statically; because
+  `modules/lib/api.xql` (the shared router) imports that module, on 6.4.2 **every** route of those
+  apps would answer 400 `err:XQST0059`, not just `/api/document/{id}/pdf`. They were generated from
+  the `base10` profile bundled in the image, which predates the upstream fix. The patch is guarded by
+  exact strings (an unrecognized variant is reported, not half-rewritten), idempotent, and skips our
+  own app — which comes from this repo's fixed `base10` anyway. **It becomes a silent no-op once the
+  base image ships apps generated from the fixed profile**, so it needs no removal, only deletion
+  for tidiness.
+
+Both should go as soon as the platform allows:
+
+- **Upgrade to TEI Publisher 11.1 (or whichever release is based on eXist 6.4.2) when it ships.**
+  Then: re-pin `docker/Dockerfile` and `.github/workflows/ci.yml` (`TEIPUB_IMAGE`) to it, keep the
+  `--check` invocation in the `confhard` stage (harmless and still a guard once the base image is
+  already hardened — the transform finds nothing to remove), and delete both the transform stage and
+  `patchStaticXslfoImport()` once supporting a 6.4.0/6.4.1 base is no longer a goal. Re-run the full
+  gate afterwards: the 6.4.2 network/submission restrictions arrive with that image, and while the
+  code is expected to be indifferent, "expected" is not "verified" — in particular re-check the
+  `annotate` editor's GUI specs (they exercise the most routes) and the testbench, which is
+  unauthenticated.
+- **Notify `tei-publisher-app` upstream: it needs two changes to run on eXist 6.4.2.** jinks
+  `base10` already has both (upstream `70c673c0`, "fail gracefully if XSLFO module is not enabled",
+  2026-12-23 — on `main`, i.e. *after* `v11.0.2`), the older `tei-publisher-app` lineage has
+  neither:
+  1. `modules/lib/api/document.xql` imports the XSL-FO module statically
+     (`import module namespace xslfo="http://exist-db.org/xquery/xslfo" at "java:…XSLFOModule";`)
+     and calls `xslfo:render(...)`. On 6.4.2 that fails at **compile** time, and since
+     `modules/lib/api.xql` imports this module, the whole app answers 400 on every route. Fix: copy
+     `base10`'s pattern — a `%private dapi:xslfo-render()` that does `util:import-module` +
+     `function-lookup` inside `try/catch`, returning `()`, and make the PDF route raise
+     `$errors:NOT_IMPLEMENTED` when it comes back empty. That is also what this repo's CI matrix
+     workaround stands in for: `.github/workflows/ci.yml` gates on 6.4.0/6.4.1 and keeps
+     `release`/`latest` (→ 6.4.2) as non-gating rows until this lands.
+  2. The IIIF proxy (`modules/iiif-api.xql`, imported by the shared router) and the NLP module
+     (`modules/lib/api/nlp.xql`) call `http:send-request` from the ordinary, non-setgid `api.xql`.
+     Since 6.4.2 only members of dba or of `system-network` may connect to other hosts, those routes
+     fail at runtime for any other user. Fix: the recipe `base10` uses — a setgid
+     `modules/lib/api-network.xql` (owner admin, group `system-network`, mode `rwxr-Sr-x`, applied
+     by the post-install hook — `post-install.xql` there, `post-install.tpl.xql` in base10 — the
+     same way `api-dba.xql` is already setgid `dba` for pdflatex) that exposes only the network
+     operations through the router's `lookup`, with those operations declared in the spec so they
+     can be restricted to a group of users.
+
+The image also patches `tei-publisher-lib` (built from `./tei-publisher-lib`) and roaster (2.1.5) at
+boot rather than at build time — those are not temporary, see the package-replacement notes above.
+
 ## Roaster: version floor and upstream
 
 - **The profile cannot require the roaster version it was developed against.** `base10` pins
