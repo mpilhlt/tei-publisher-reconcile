@@ -384,12 +384,24 @@ in this project's own code.
   **32.6s / 32.8s** on that image for `extends: [base10, theme-base10, annotate]`, and the whole
   spec takes 91s. With `responseTimeout: 180000` in `cypress.config.cjs` the spec passes locally
   (and so does `profile-versions.cy.js`, which also generates an app). In GitHub Actions the same
-  request instead answered `500` after 14s with `Write permission is not granted on the Collection`
-  from `modules/cpy.xql:207`; that variant is *not* reproducible locally (the same request returns
-  200 and writes as `tei` - `/db/apps/jinks/temp` is `tei:tei rwxr-xr-x`), so it is either a much
-  slower or differently-permissioned runner or a genuine upstream bug in the non-admin write path.
-  If it persists after the timeout fix, it needs an upstream issue: it would also mean a non-admin
-  user cannot generate an app.
+  request instead answered `500` with `Write permission is not granted on the Collection` from
+  `modules/cpy.xql:207`; that variant is *not* reproducible locally (the same request returns 200
+  and writes as `tei` - `/db/apps/jinks/temp` is `tei:tei rwxr-xr-x`, and the spec passes in 46s),
+  so it is a differently-permissioned runner or a genuine upstream bug in the write path.
+  After the timeout fix it is the *only* red left there, and it is **upstream's, proven**: upstream
+  `main` itself is red with the same spec and the same `500` (`1825a49`, run 52935882340, both the
+  6.4.0 and `release` rows; green at `31205a2`, red from `aece9844` - the commit that added the
+  spec). Two smaller upstream problems surfaced while pinning that down and are fixed in this
+  branch: the `if: failure()` log steps sat *before* the Cypress steps, so a failing
+  Cypress spec uploaded a screenshot but not `exist.log` (moved to the end of the job, and the
+  `grep 'ERROR'` step made non-fatal) - the uploaded log then showed
+  `XMLDBStore.evalWithCollection -> LocalCollection.storeBinaryResource ->
+  checkPermissionsForAddDocument` right after `base10: copying files done`, without naming the
+  collection or the user. Filed as eeditiones/jinks#408 with the artifact, the local-vs-CI
+  comparison and one concrete lead: `path:mkcol` computes `path:set-execute-bit($permissions)` for
+  new collections but `path:mkcol-recursive` never applies it (only `xmldb:create-collection`), so
+  `$permissions`/`$userData` are dead arguments and a new collection just inherits its parent's
+  owner - which explains the symptom exactly if the parent is not writable by the request user.
 - **`tei-publisher-components`.** The repo's own CI is green for this branch (52889720430). The only
   reds are `Dependabot Updates` on `master`, which is Dependabot's updater failing, not a test: it
   cannot produce an update for the `tar` security advisory without downgrading
@@ -399,7 +411,12 @@ in this project's own code.
   npm's `inBundle` dependencies - which is exactly the shape Dependabot cannot update, so the alert
   is effectively satisfied and the red run is updater noise. If it should stop, the choice is an
   npm `overrides` entry for `tar` (plus a regenerated lockfile) or dismissing the alert; neither is
-  a change to test code.
+  a change to test code. Same pattern for the rest of the 30 open alerts: `glob` fails with
+  "A patched version exists for glob, but the available update path still resolves it to 13.0.6"
+  (14.0.6 is the first patched release) and `npm audit fix` cannot even dry-run here - it wants to
+  fetch the bundled `npm` tarball and gives up with "Fetching packages of type "remote" have been
+  disabled". Clearing that ledger is a deliberate dependency-refresh task for the repo owner, not
+  a fix for a red check.
 
 ## Lower priority
 
