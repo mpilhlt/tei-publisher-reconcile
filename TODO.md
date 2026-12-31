@@ -346,6 +346,16 @@ in this project's own code.
   on 6.4.0/6.4.1 and keeps `release`/`latest` as non-gating rows. **Still open for the product**:
   either enable the module in the image (it is a deliberate security default upstream - mind who
   may submit queries) or move PDF rendering off the module the router imports for every route.
+  With that done the *third* failure surfaced, and it was ours: `container reports healthy to
+  docker` was `docker ps | grep -c healthy` - but the `duncdrum/existdb` images declare no
+  `HEALTHCHECK` (verified against the registry config blobs of 6.4.0, 6.4.1, `release` and
+  `latest`: all null), and `docker run --health-interval/--health-start-period` only *configure* a
+  check, they cannot create one. So the test passed or failed depending on whether some other
+  container happened to be healthy at that instant - green on 6.4.0 twice, red on 6.4.0 and 6.4.1
+  in the next run, *while the app answered 200 in the same run*. It now asks docker for this
+  container's state, always requires it to be running, requires `healthy` (with a bounded wait)
+  only when the image declares a check, and logs what it saw. Green: run 52949224082 - 6.4.0 and
+  6.4.1 both pass, `release`/`latest` still report the xslfo difference without gating.
 - **`tei-publisher-jinks`.** Its `jinks` workflow only runs on `main`/`release/**`/tags and on
   pull requests; the fork's own runs are therefore all Dependabot, while the real CI runs happen in
   `eeditiones/jinks` on the PR (now eeditiones/jinks#386). Two failures there, in both the 6.4.0
@@ -353,10 +363,22 @@ in this project's own code.
   `POST /api/reconcile`, `/match` and `/extend` as unprotected writes — fixed by listing them with
   the other public POSTs (they only read registers/documents, and the spec requires the service to
   be usable unauthenticated); (2) `profile-dependencies.cy.js` - a spec added upstream *after* this
-  branch's merge base - fails identically on upstream `main`, so it is not ours: the generator's
-  `POST /api/generator` answers `500` with `Write permission is not granted on the Collection` from
-  `modules/cpy.xql:207` (the app it creates is not writable by the logged-in user). Worth an
-  upstream issue: it also means a non-admin user cannot generate an app.
+  branch's merge base (in `aece9844`, which made the generator insert a profile's missing
+  dependencies into the app config; that is also why it expects `forms` in `extends`). It fails
+  identically on upstream `main`, so it is not ours. Reproduced locally against the *same* images
+  and xars (`duncdrum/existdb:6.4.0-slim`, roaster 2.1.4, jinks-templates, tei-publisher-lib 6.1.2,
+  crypto 6.0.1, jwt 2.0.1, the merge of this branch into `upstream/main`): the failure there is
+  Cypress's 30s default `responseTimeout`, not the generator - `POST /api/generator?overwrite=all`
+  copies every extended profile's files into the temp collection and compiles the ODDs, which takes
+  **32.6s / 32.8s** on that image for `extends: [base10, theme-base10, annotate]`, and the whole
+  spec takes 91s. With `responseTimeout: 180000` in `cypress.config.cjs` the spec passes locally
+  (and so does `profile-versions.cy.js`, which also generates an app). In GitHub Actions the same
+  request instead answered `500` after 14s with `Write permission is not granted on the Collection`
+  from `modules/cpy.xql:207`; that variant is *not* reproducible locally (the same request returns
+  200 and writes as `tei` - `/db/apps/jinks/temp` is `tei:tei rwxr-xr-x`), so it is either a much
+  slower or differently-permissioned runner or a genuine upstream bug in the non-admin write path.
+  If it persists after the timeout fix, it needs an upstream issue: it would also mean a non-admin
+  user cannot generate an app.
 - **`tei-publisher-components`.** The repo's own CI is green for this branch (52889720430). The only
   reds are `Dependabot Updates` on `master`, which is Dependabot's updater failing, not a test: it
   cannot produce an update for the `tar` security advisory without downgrading
