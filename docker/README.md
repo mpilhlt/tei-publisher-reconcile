@@ -208,8 +208,9 @@ an `id`/`label` source. The shipped template therefore only declares extras:
 
 ```xml
 <pb-authority-lookup subscribe="transcription" emit="transcription" key="ref" label="key">
-    <pb-authority connector="Custom" name="person" fields="link=link,gnd=extend:gnd">
-        <pb-authority connector="ReconciliationService" endpoint="..." type="person"></pb-authority>
+    <pb-authority connector="Custom" name="person" fields="link=link,gnd=extend:gnd,source=connector">
+        <pb-authority connector="ReconciliationService" source="reconc"
+            endpoint="..." type="person"></pb-authority>
         <pb-authority connector="GND" prefix="gnd"></pb-authority>
     </pb-authority>
     ...
@@ -221,14 +222,20 @@ supplying every target it does not name, and the nested (more specific) one winn
 the same target. No form field has to be added for a target: the form declares only the visible id
 field and a hidden input is created on demand when a match provides a value.
 
+`source=connector` is the one source which does not read the match: it resolves to the authority
+which produced it, so `@source` records where the entity came from (`gnd`, `reconc`, or `person` for
+the wrapper's own register — the connector's `source` attribute, else its `prefix`, else its type).
+Nothing is written by default there either: a stock app has no `@source`.
+
 What that means in practice, by configuration:
 
 | `key` | connector `fields` | annotation written |
 | --- | --- | --- |
 | `key` (default) | unset / `""` | `@key` = id — byte-for-byte upstream output |
 | `ref` | unset / `""` | `@ref` = id, `@key` = label |
-| `ref` | `link=link` (shipped) | the above + `@link` |
-| `ref` | `link=link,gnd=extend:gnd` (person) | the above + `@gnd`, fetched from `/extend` |
+| `ref` | `link=link` (place, organization, work) | the above + `@link` |
+| `ref` | `link=link,source=connector` (term) | the above + `@source` = the authority |
+| `ref` | `link=link,gnd=extend:gnd,source=connector` (person) | the above + `@gnd`, fetched from `/extend` |
 | `ref` | `ref=id,key=label,link=link` | exactly as written — naming the identity is still allowed |
 
 An app importing its own properties from its own reconciliation service only adds pairs to the

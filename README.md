@@ -121,12 +121,15 @@ Two things decide the attributes a linked entity gets, and neither is a per-type
    combinations.
 2. **`fields="target=source,..."` per connector** in
    `profiles/annotate/templates/pages/annotate-tei.html` declares which *additional* properties a
-   match writes (`link=link`, `gnd=extend:gnd`, a reconciliation service's own properties, ...).
-   The identity pair is not repeated there: `<pb-authority-lookup>` receives `key`/`label` and each
-   connector appends `id`/`label` itself unless its mapping already names them. A connector nested
-   inside a `Custom` wrapper may declare its own mapping; the nested connector wins for the targets
-   it names and the wrapper fills in the rest. No form field has to be added for a target — the
-   annotation form declares only the visible id field and hidden inputs are created on demand.
+   match writes (`link=link`, `gnd=extend:gnd`, `source=connector`, a reconciliation service's own
+   properties, ...). The identity pair is not repeated there: `<pb-authority-lookup>` receives
+   `key`/`label` and each connector appends `id`/`label` itself unless its mapping already names
+   them. A connector nested inside a `Custom` wrapper may declare its own mapping; the nested
+   connector wins for the targets it names and the wrapper fills in the rest. No form field has to
+   be added for a target — the annotation form declares only the visible id field and hidden
+   inputs are created on demand. `source=connector` is the only source which is not a value of the
+   match: it resolves to the authority that produced it (`@source="gnd"`, `@source="reconc"`, or
+   the wrapper's register name for a local hit), so an annotation can record its own provenance.
 
 So `fields` unset (or `""`) — and thus a stock `annotate` profile — reproduces the historical
 single-id output, while an app importing more writes only what it explicitly asks for. Existing
