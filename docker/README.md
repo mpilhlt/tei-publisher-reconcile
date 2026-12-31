@@ -538,6 +538,9 @@ a clean volume:
 - `cors-check.sh`: green. Both local testbenches (1.0 and 0.2) pass —
   `result-2026-12-31-0ddd425.txt` and the screenshots under
   `reconcile/doc/testbench-runs/{0.2,1.0}/2026-12-31-0ddd425-*`.
+- Still 107/107 and 84/84 on both apps after `jinks update tp-reconc --reinstall` **and** a
+  container restart on the same volume, and the matrix green twice in a row, so nothing above
+  depends on state left over from the first boot.
 
 Two behavioural notes worth keeping in mind when reading older sections below: the eight specs
 above (not six) are the maintained set, and `annotate-reconciliation.cy.js` no longer patches the
