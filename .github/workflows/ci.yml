@@ -23,15 +23,23 @@ on:
 env:
   TEIPUB_IMAGE: docker.io/existdb/teipublisher:11.0.2
   APP_ABBREV: tp-reconc-ci
+  # A second app generated from the *same* profiles, differing in exactly one setting: it does
+  # not configure features.annotate.configs.tei.key, so it keeps TEI Publisher's upstream
+  # convention (id -> @key). See "Run the entity-identifier convention matrix".
+  LEGACY_APP_ABBREV: tp-reconc-ci-keylegacy
   # 1.x backport of the roaster fixes, so the bundled base10 profile's `roaster semver="1"`
   # dependency is satisfied without widening it (see "Replace the bundled roaster in the
   # container" step below).
   ROASTER_BRANCH: fix/roaster-1.x-route-regex
+  # jinks fork branch carrying the annotate profile changes under test here (the same one the
+  # demo image is built from - see docker/README.md).
+  JINKS_BRANCH: feature/reconcile
 
 jobs:
   test:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    # Two generated apps (the convention matrix needs both) plus two Cypress runs.
+    timeout-minutes: 30
 
     steps:
       - name: Checkout code
@@ -130,8 +138,24 @@ jobs:
             fi
           done
 
+      # The `annotate` profile is uploaded from the jinks fork as well: the base image bundles
+      # the pre-@key/@ref copy of it, so testing against that would leave the entity-identifier
+      # contract this repo develops untested. The profile only *defines* the editor; the
+      # `reconcile` profile (this repo) is what the API is about.
+      - name: Checkout the annotate profile source (jinks fork)
+        uses: actions/checkout@v6
+        with:
+          repository: mpilhlt/tei-publisher-jinks
+          ref: ${{ env.JINKS_BRANCH }}
+          path: jinks-src
+
       - name: Upload reconcile profile source into the Jinks server
         run: skills/teipublisher-reconciliation-testing/scripts/ci-bootstrap-profile.sh http://localhost:8080 "$GITHUB_WORKSPACE/reconcile"
+
+      - name: Upload the annotate profile source into the Jinks server
+        env:
+          PROFILE_NAME: annotate
+        run: skills/teipublisher-reconciliation-testing/scripts/ci-bootstrap-profile.sh http://localhost:8080 "$GITHUB_WORKSPACE/jinks-src/profiles/annotate"
 
       - name: Create the test app
         timeout-minutes: 5
@@ -141,19 +165,38 @@ jobs:
               "overwrite": "default",
               "label": "Reconcile CI Test App",
               "id": "https://e-editiones.org/apps/tp-reconc-ci",
-              "extends": ["base10", "demo-data", "registers", "reconcile"],
+              "extends": ["base10", "demo-data", "registers", "reconcile", "forms", "annotate"],
               "pkg": { "abbrev": "tp-reconc-ci" },
               "description": "Ephemeral CI test app for the reconcile profile"
           }
           EOF
           jinks create "$APP_ABBREV" -c /tmp/ci-app-config.json -s http://localhost:8080/exist/apps/jinks -u tei -p simple
 
-      - name: Wait for the test app to respond
-        timeout-minutes: 2
+      # The legacy-convention half of the matrix: the same profiles, but the app config
+      # (docker/app-config-keylegacy.json, the documented way to keep the upstream convention)
+      # declares no features.annotate.configs.tei.key. Retargeted to this job's abbreviation
+      # rather than duplicating the file, so the checked-in config is what CI proves.
+      - name: Create the legacy-convention app
+        timeout-minutes: 5
         run: |
-          until curl -sS -o /dev/null -w '%{http_code}' -m 5 "http://localhost:8080/exist/apps/$APP_ABBREV/api/reconcile" 2>/dev/null | grep -q 200; do
-            echo "Still waiting..."
-            sleep 5
+          node -e '
+            const fs = require("fs");
+            const config = JSON.parse(fs.readFileSync("docker/app-config-keylegacy.json", "utf8"));
+            config.pkg.abbrev = process.env.LEGACY_APP_ABBREV;
+            config.id = "https://e-editiones.org/apps/" + process.env.LEGACY_APP_ABBREV;
+            fs.writeFileSync("/tmp/ci-app-config-keylegacy.json", JSON.stringify(config, null, 2));
+          '
+          jinks create "$LEGACY_APP_ABBREV" -c /tmp/ci-app-config-keylegacy.json -s http://localhost:8080/exist/apps/jinks -u tei -p simple
+
+      - name: Wait for the test apps to respond
+        timeout-minutes: 3
+        run: |
+          for app in "$APP_ABBREV" "$LEGACY_APP_ABBREV"; do
+            until curl -sS -o /dev/null -w '%{http_code}' -m 5 "http://localhost:8080/exist/apps/$app/api/reconcile" 2>/dev/null | grep -q 200; do
+              echo "Still waiting for $app..."
+              sleep 5
+            done
+            echo "$app responds"
           done
 
       - name: Run XQSuite tests
@@ -175,6 +218,19 @@ jobs:
           working-directory: cypress-checkout
           config: baseUrl=http://localhost:8080/exist/apps/${{ env.APP_ABBREV }}
           browser: chrome
+
+      # The contract is "the same spec passes unchanged against an app configured either way",
+      # so this runs the *same* entity-attributes spec twice, against the two apps created above.
+      # (Only the API half: the GUI half needs the components bundle built from
+      # tei-publisher-components, which this checkout does not deploy - run
+      # run-convention-matrix.sh --gui locally for that.)
+      - name: Run the entity-identifier convention matrix
+        env:
+          PRIMARY_APP: ${{ env.APP_ABBREV }}
+          LEGACY_APP: ${{ env.LEGACY_APP_ABBREV }}
+        run: |
+          skills/teipublisher-reconciliation-testing/scripts/run-convention-matrix.sh \
+            --checkout cypress-checkout -- http://localhost:8080
 
       - name: Debug logs on failure
         if: failure()

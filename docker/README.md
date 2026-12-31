@@ -183,6 +183,36 @@ This is a pure runtime switch — the *same image*, no rebuild — because `entr
 the app's `config.json` `script` block on every container start, not just the first one. Flip it
 back and forth across restarts freely.
 
+## Entity identifiers: `@key` vs `@ref`
+
+The demo app writes the id+label convention — the authority id in `@ref`, the canonicalized
+label in `@key`, plus `@link` (and `@gnd` for persons) — because `docker/app-config.json` declares
+
+```json
+"features": { "annotate": { "configs": { "tei": { "key": "ref" } } } }
+```
+
+`key` is a single knob: it names the attribute that holds the entity **id**. Everything else is
+derived from it — with `key: "key"` (the profile default, i.e. what an app that declares nothing
+gets) the label attribute is empty and only the id is written, exactly as upstream TEI Publisher
+has always done. Reading is lenient either way (the other attribute is tried as a fallback) and
+editing never migrates a document from one convention to the other, so a collection may hold
+documents of both shapes.
+
+`docker/app-config-keylegacy.json` is the same app with that block omitted: it exists to prove the
+knob is the only difference, and is what `run-convention-matrix.sh` runs the entity-identifier
+specs against as the second app:
+
+```bash
+skills/teipublisher-reconciliation-testing/scripts/run-convention-matrix.sh --gui
+```
+
+Note that `jinks update <app> -c <app-config.json>` regenerates the app's `config.json`/`context.json`
+from the given file and **drops every key that file does not declare** — including the
+`script.webcomponents: local` this image's entrypoint sets at boot. Both checked-in app configs
+therefore declare it explicitly; if you regenerate the demo app from a hand-written config, keep
+that block or the app falls back to the CDN build (see the section above).
+
 ## Environment variables
 
 | Variable | Default | Meaning |

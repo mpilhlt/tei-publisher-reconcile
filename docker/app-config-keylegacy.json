@@ -1,0 +1,36 @@
+{
+    "overwrite": "default",
+    "script": {
+        "webcomponents": "local"
+    },
+    "label": "TEI Publisher Reconciliation Demo (legacy @key)",
+    "id": "https://e-editiones.org/apps/tp-reconc-keylegacy",
+    "extends": [
+        "base10",
+        "demo-data",
+        "theme-base10",
+        "registers",
+        "reconcile",
+        "upload",
+        "jinntap",
+        "forms",
+        "annotate"
+    ],
+    "pkg": {
+        "abbrev": "tp-reconc-keylegacy"
+    },
+    "description": "Same app as tp-reconc, but keeping TEI Publisher's upstream entity-identifier convention: the authority id goes into @key and nothing else is written. Proves features.annotate.configs.tei.key is the single knob that decides the convention, and that the default (this app declares nothing) is still the upstream one.",
+    "menu": {
+        "$replace": true,
+        "items": [
+            {
+                "id": "Start",
+                "url": "browse.html"
+            },
+            {
+                "id": "Reconciliation API",
+                "url": "reconcile.html"
+            }
+        ]
+    }
+}

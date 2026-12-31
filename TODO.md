@@ -402,6 +402,31 @@ a paper cut worth fixing deliberately rather than by accident:
   red first (14 tests, 1 failure), green after (14/14). `annotate-register-editor.cy.js` re-run:
   5/5.
 
+## Entity identifiers: `@key` / `@ref` (deferred follow-ups)
+
+Implements: one setting, `features.annotate.configs.<doctype>.key`, names the attribute that
+holds an entity **id** (default `"key"` = upstream TEI Publisher, `"ref"` = id + label in `@key`).
+The label attribute is derived (`key="key"` → none, anything else → `@key`) and can be overridden
+with `label`. Reads accept either convention, writes put the id back where it already was and
+never migrate a document. Pinned by `annotate/test/cypress/e2e/api/entity-attributes.cy.js`,
+`gui/annotate-key-convention.cy.js`, `components/test/pb-view-annotate.test.js`, and run against
+*both* configurations by `scripts/run-convention-matrix.sh`. Deliberately **not** done:
+
+- **A per-document override.** The setting is app-wide. A collection mixing both conventions (the
+  demo data already does: `sermons/27003.xml` is id+label, `demo/kant_rvernunft_1781.TEI-P5.xml`
+  has a URI in `@ref` and no id at all) is *read* correctly, but which attribute a *new*
+  annotation gets is decided by the config alone. If a project needs "follow whatever this
+  document already does", that has to become a per-document or per-collection setting first.
+- **A migration route.** Nothing rewrites existing annotations, so an app switching `key` from
+  `key` to `ref` keeps writing `@key` on every existing span (the id stays readable, the new
+  convention only applies to newly tagged entities). An optional, explicit batch migration
+  (`@key` id → `@ref` id + `@key` label) is not implemented and must not become implicit.
+- **Honest limitation under the legacy setting.** With `key: "key"` a non-empty `@key` *is* an id,
+  so a document written under id+label (id in `@ref`, label in `@key`) is read with the label as
+  the id. Nothing can distinguish those two meanings from the data alone; the fallback order
+  (`configured attribute`, then `@ref`, then `@key`) is documented in the profile's
+  `tei-annotation-config.tpl.xqm` instead of guessed at per span.
+
 ## CI: what each repository's runs actually cover
 
 Four repositories, four different reasons a red check was showing — only one of them was a bug
@@ -416,7 +441,11 @@ in this project's own code.
   fork (`fix/roaster-1.x-route-regex`) and swaps it into the container via
   `scripts/ci-install-roaster.sh` (uninstall the bundled build first - installing next to it is
   silently inert), and the spec derives the collection and the REST endpoint from
-  `Cypress.config('baseUrl')`. Green: 73/73 reconcile.cy.js, XQSuite and CORS.
+  `Cypress.config('baseUrl')`. Green: 73/73 reconcile.cy.js, XQSuite and CORS. The job now also
+  generates a *second* app from `docker/app-config-keylegacy.json` (same profiles, `key` left at
+  the upstream default) and runs `run-convention-matrix.sh` against both, so the entity-identifier
+  contract is proven "either way" — API half only: the GUI half needs the components bundle built
+  from `tei-publisher-components`, which the outer CI checkout does not deploy.
 - **`tei-publisher-app`.** `build (release, ...)` failed on "application responds" with nothing but
   "status != 200", while `build (6.4.0, ...)` passed. The smoke test now reports the effective URL
   and the response headers/body, which made the answer obvious: `release` now resolves to eXist

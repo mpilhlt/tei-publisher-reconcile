@@ -108,9 +108,17 @@ scripts it uses are the ones to reach for when a green run locally disagrees wit
 | script | what it does |
 | --- | --- |
 | `scripts/ci-install-roaster.sh <xar> [server]` | replaces the roaster package bundled with the image with a build of this project's fork (`fix/roaster-1.x-route-regex`), restarting is the caller's job |
-| `scripts/ci-bootstrap-profile.sh [server] [profile-dir]` | uploads a profile tree into a fresh Jinks server's `/db/apps/jinks/profiles/<name>` (pre-creating the collections; a plain PUT cannot) |
+| `scripts/ci-bootstrap-profile.sh [server] [profile-dir]` | uploads a profile tree into a fresh Jinks server's `/db/apps/jinks/profiles/<name>` (pre-creating the collections; a plain PUT cannot); `PROFILE_NAME` (default: the dir's basename) picks the name, so it also installs the `annotate` profile from the jinks fork |
 | `scripts/ci-assemble-checkout.sh <abbrev> <dir> [server]` | assembles a runnable Cypress project from the deployed app, without needing `jinks update --sync` |
 | `scripts/ci-run-xqsuite.sh <abbrev> [server]` | composes and runs the XQSuite modules, failing on a compile error rather than on a `failures="0"` grep |
+| `scripts/run-convention-matrix.sh [--gui]` | runs the entity-identifier specs against *two* apps that differ in exactly one setting (`features.annotate.configs.tei.key`: `ref` vs the upstream `key`), because "the same spec passes unchanged either way" is the assertion — a single app proves half of it |
+
+**Two apps, one setting apart.** `docker/app-config.json` declares `key: "ref"` (id → `@ref`,
+label → `@key`), `docker/app-config-keylegacy.json` declares nothing (upstream default, id →
+`@key`). CI generates both and runs `entity-attributes.cy.js` against each; locally add `--gui` to
+also run `annotate-key-convention.cy.js`, which needs the components bundle built from
+`tei-publisher-components` in each app's `resources/lib` (CI skips the GUI half for that reason, and
+because it would have to build the components fork too).
 
 **CI also runs on a hardened `conf.xml`.** eXist 6.4.2 disables the `jndi`, `mail`, `sql` and
 `xslfo` modules by default, while the pinned image (TEI Publisher 11.0.2) ships 6.4.0 with all four

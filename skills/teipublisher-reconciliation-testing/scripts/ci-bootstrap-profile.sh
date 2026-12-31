@@ -16,7 +16,11 @@
 # Usage: ci-bootstrap-profile.sh [SERVER] [PROFILE_DIR]
 #   SERVER      default http://localhost:8080
 #   PROFILE_DIR default <repo-root>/reconcile
-# Env: EXISTDB_USER (default admin), EXISTDB_PASS (default "").
+# Env: EXISTDB_USER (default admin), EXISTDB_PASS (default ""), PROFILE_NAME (default: the
+#      basename of PROFILE_DIR) - the name the profile is installed under, i.e. what an app's
+#      `extends` has to list. Used to install a *second* profile (e.g. the `annotate` profile
+#      from the jinks fork, so CI tests this repo's annotate changes rather than the base
+#      image's bundled copy of them).
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 
@@ -24,9 +28,10 @@ SERVER="${1:-http://localhost:8080}"
 PROFILE_DIR="${2:-$(cd "$HERE/../../.." && pwd)/reconcile}"
 ADMIN_USER="${EXISTDB_USER:-admin}"
 ADMIN_PASS="${EXISTDB_PASS:-}"
-TARGET="/db/apps/jinks/profiles/reconcile"
+PROFILE_NAME="${PROFILE_NAME:-$(basename "$PROFILE_DIR")}"
+TARGET="/db/apps/jinks/profiles/$PROFILE_NAME"
 
-echo "Bootstrapping reconcile profile from $PROFILE_DIR into $SERVER$TARGET"
+echo "Bootstrapping profile '$PROFILE_NAME' from $PROFILE_DIR into $SERVER$TARGET"
 
 # 1. Pre-create every directory in the tree (skipping doc/ - never part of the
 #    generated-app payload, see reconcile/doc/README.md's own "What ships by default"

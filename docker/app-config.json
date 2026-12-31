@@ -5,6 +5,9 @@
         }
     },
     "overwrite": "default",
+    "script": {
+        "webcomponents": "local"
+    },
     "label": "TEI Publisher Reconciliation Demo",
     "id": "https://e-editiones.org/apps/tp-reconc",
     "extends": [
@@ -22,6 +25,15 @@
         "abbrev": "tp-reconc"
     },
     "description": "Demo app for the OpenRefine Reconciliation Service profile",
+    "features": {
+        "annotate": {
+            "configs": {
+                "tei": {
+                    "key": "ref"
+                }
+            }
+        }
+    },
     "menu": {
         "$replace": true,
         "items": [
