@@ -467,7 +467,7 @@ async function restoreAnnotationsOdd() {
   if (![200, 201].includes(res.status)) {
     throw new Error(`Failed to restore annotations.odd: HTTP ${res.status}`);
   }
-  log('restored annotate\'s annotations.odd (base10 stubs it blank on creation and on update --reinstall)');
+  log('re-applied annotate\'s annotations.odd (base10 stubs any ODD that is not stored as XML; idempotent)');
 }
 
 // Applied on every boot, not just first boot, so restarting the container with a different

@@ -189,9 +189,9 @@ comments in [../README_MANUAL_TESTING.md](../README_MANUAL_TESTING.md).
 ## Verified end to end
 
 Built and run locally with podman, from a completely clean first boot with no manual steps:
-`reconcile` (36 files) and the patched `annotate` profile (34 files) deployed, app created,
-components deployed, `/api/reconcile` answered a real manifest, the annotate editor route
-returned 200, and `/api/annotations/occurrences` correctly returned a nonzero count for a
+`base10` (129 files), `reconcile` (42 files) and the patched `annotate` profile (40 files) deployed,
+app created, components deployed, `/api/reconcile` answered a real manifest, the annotate editor
+route returned 200, and `/api/annotations/occurrences` correctly returned a nonzero count for a
 field-mapped entity (confirming the `annotation_config_dispatcher_dormant` fix is live in the
 image, not just in source). Also confirmed: a served page's `<script src=...>` tag points at
 `resources/lib/` (not jsDelivr) with `PB_COMPONENTS_SOURCE=self-hosted`, and switches to jsDelivr
@@ -396,28 +396,38 @@ Verified against the fresh image (`tp-reconc-demo:merge-test`, container on a cl
 
 ### Current image: TEI Publisher 11.0.2, roaster 2.1.5
 
-`tp-reconc-demo:2026-12-30-9c2073d` — built on `existdb/teipublisher:11.0.2`, with the bundled
+`tp-reconc-demo:2026-12-31-2fd2079` — built on `existdb/teipublisher:11.0.2`, with the bundled
 `tei-publisher-lib` 6.1.2 / `roaster` 1.13.1 replaced by 6.2.0 / 2.1.5 (see the package-replacement
 note above), then verified from a fresh container on a clean volume:
 
-- Boot log ends with `package versions in /exist/data/expathrepo: roaster-2.1.5,
-  tei-publisher-lib-6.2.0`, app created, `annotations.odd` restored, ODDs recompiled (HTTP 200).
+- First boot deploys `base10` (129 files) — this repo's copy, so the register snapshot contract and
+  the `@key`/`@ref` resolution are live rather than stock — plus `reconcile` (42), `annotate` (40)
+  and `forms` (2), creates the app, recompiles the ODDs (HTTP 200) and ends with
+  `package versions in /exist/data/expathrepo: roaster-2.1.5, tei-publisher-lib-6.2.0`.
   A plain `podman restart` of the same container takes the skip paths (`already the only installed
   version`, `base10 already declares`, `app's expath-pkg.xml already admits`) and stays green.
-- XQSuite: all suites pass. Cypress API: 70/70. Cypress GUI (`annotate-reconciliation`): 6/6 (its
-  known cold-run flake lost one assertion on the first run after the container started; the rerun
-  was clean). `cors-check.sh`: green.
+- Content check on that fresh container: `teipublisher.odd` with 109 `elementSpec`s and all 8
+  resolvable-id `@key`/`@ref` param expressions, `annotations.odd` with its 18 `elementSpec`s
+  (i.e. **not** stubbed to base10's blank starter), `modules/registers.xql` carrying
+  `rapi:entry-link`/`rapi:provenance-attributes`/`rapi:identifier-elements`, and 54 regenerated
+  transform files. `/api/parts/sermons/27004.xml/body?odd=annotations.odd` still emits
+  `annotation … authority` classes (4 person, 7 place), so entity markup survives app creation.
+- XQSuite: 70 tests in 4 suites, all passing (reconcile config 22, conditions 12, negotiation 14,
+  base10 register copies 22). Cypress API: 78/78 (`reconcile.cy.js` 73, `registers.cy.js` 5).
+  Cypress GUI: 13/13 (`annotate-register-editor.cy.js` 5, `annotate-reconciliation.cy.js` 8).
+  `cors-check.sh`: green.
 - `GET /api/reconcile/v0.2`, `/api/reconcilexx` and `/api/reconcile/nonexistent/xyz` all fall
   through to the app's normal error page instead of answering with the manifest (route regex
   anchored — i.e. roaster 2.1.5's code really is the one running), while `/api/reconcile` and
   `/api/reconcile/` still answer, and an `application/reconciliation.v1+json` request `Content-Type`
   is accepted.
 - Both local testbenches (1.0 and 0.2) pass; screenshots in
-  `reconcile/doc/testbench-runs/{0.2,1.0}/2026-12-30-9c2073d-*` and captured text in
-  `reconcile/doc/testbench-runs/result-2026-12-30-9c2073d.txt`.
-- Still green after `jinks update tp-reconc --reinstall` plus a container restart (no reliance on
-  first-boot state), with the restored `annotations.odd` intact (26 `annotation` classes in
-  `/api/parts`).
+  `reconcile/doc/testbench-runs/{0.2,1.0}/2026-12-31-2fd2079-*` and captured text in
+  `reconcile/doc/testbench-runs/result-2026-12-31-2fd2079.txt`.
+- Still green after `jinks update tp-reconc --reinstall` **and** a container restart on the same
+  volume: the deploy succeeds (it used to die with `StackOverflowError`/500 when `.odd` uploads were
+  stored as binary), the identity checks above still read 109/18 specs, and `/api/reconcile` plus
+  the annotate route still answer 200 with the `annotation … authority` classes intact.
 
 One more log line is expected and **not** a bug: `pb-login`'s own `_checkLogin` component
 (`tei-publisher-components/src/pb-login.js`) issues an unauthenticated status-check POST to
