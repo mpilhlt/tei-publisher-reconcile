@@ -199,6 +199,44 @@ has always done. Reading is lenient either way (the other attribute is tried as 
 editing never migrates a document from one convention to the other, so a collection may hold
 documents of both shapes.
 
+Which *additional* attributes a match writes is declared per connector, in the profile's HTML
+template (`profiles/annotate/templates/pages/annotate-tei.html`), as a `fields="target=source,..."`
+attribute on `<pb-authority>`. Neither `key`/`label` nor the target list is repeated in it: the
+`<pb-authority-lookup>` element receives the configured pair and each connector appends
+`<key>=id` (and `<label>=label` when a label is configured) itself unless its mapping already names
+an `id`/`label` source. The shipped template therefore only declares extras:
+
+```xml
+<pb-authority-lookup subscribe="transcription" emit="transcription" key="ref" label="key">
+    <pb-authority connector="Custom" name="person" fields="link=link,gnd=extend:gnd">
+        <pb-authority connector="ReconciliationService" endpoint="..." type="person"></pb-authority>
+        <pb-authority connector="GND" prefix="gnd"></pb-authority>
+    </pb-authority>
+    ...
+```
+
+A nested connector may declare its own `fields` (e.g. `thesaurus=extend:thesaurus`) when its
+service offers properties the others do not; matches it produced use that mapping, with the wrapper
+supplying every target it does not name, and the nested (more specific) one winning where both name
+the same target. No form field has to be added for a target: the form declares only the visible id
+field and a hidden input is created on demand when a match provides a value.
+
+What that means in practice, by configuration:
+
+| `key` | connector `fields` | annotation written |
+| --- | --- | --- |
+| `key` (default) | unset / `""` | `@key` = id — byte-for-byte upstream output |
+| `ref` | unset / `""` | `@ref` = id, `@key` = label |
+| `ref` | `link=link` (shipped) | the above + `@link` |
+| `ref` | `link=link,gnd=extend:gnd` (person) | the above + `@gnd`, fetched from `/extend` |
+| `ref` | `ref=id,key=label,link=link` | exactly as written — naming the identity is still allowed |
+
+An app importing its own properties from its own reconciliation service only adds pairs to the
+respective connector; `fields=""` gives an entity nothing but its identity, which is the right
+default for a stock app. Values which a match does not provide are simply not written, and
+attributes the mapping does not name are preserved when an annotation is modified — an entity
+imported from an external authority keeps everything else the document already had.
+
 `docker/app-config-keylegacy.json` is the same app with that block omitted: it exists to prove the
 knob is the only difference, and is what `run-convention-matrix.sh` runs the entity-identifier
 specs against as the second app:

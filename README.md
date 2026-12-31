@@ -109,6 +109,33 @@ locally-run copy — see [`README_MANUAL_TESTING.md`](README_MANUAL_TESTING.md))
 `/api/reconcile` URL to exercise match, suggest, preview, and data-extension directly
 against the spec's own reference client.
 
+## What an annotation writes
+
+Two things decide the attributes a linked entity gets, and neither is a per-type map:
+
+1. **`features.annotate.configs.<doctype>.key`** in `config.json` names the attribute that holds
+   the entity **id**. The default is `"key"` — the id goes into `@key` and nothing else is
+   written, exactly as upstream TEI Publisher has always done. The demo app sets `"ref"`, which
+   selects the id+label convention: id into `@ref`, canonicalized label into `@key`.
+   `label` is derived from `key` (empty for the default) and only set explicitly for exotic
+   combinations.
+2. **`fields="target=source,..."` per connector** in
+   `profiles/annotate/templates/pages/annotate-tei.html` declares which *additional* properties a
+   match writes (`link=link`, `gnd=extend:gnd`, a reconciliation service's own properties, ...).
+   The identity pair is not repeated there: `<pb-authority-lookup>` receives `key`/`label` and each
+   connector appends `id`/`label` itself unless its mapping already names them. A connector nested
+   inside a `Custom` wrapper may declare its own mapping; the nested connector wins for the targets
+   it names and the wrapper fills in the rest. No form field has to be added for a target — the
+   annotation form declares only the visible id field and hidden inputs are created on demand.
+
+So `fields` unset (or `""`) — and thus a stock `annotate` profile — reproduces the historical
+single-id output, while an app importing more writes only what it explicitly asks for. Existing
+documents are never migrated: whichever attribute already holds an annotation's id keeps holding
+it, and attributes the editor does not map are preserved on save. The user-facing reference is the
+annotation docs page in the `docs` profile; the demo image's specifics (including a
+configuration/output table and the legacy comparison app) are in
+[`docker/README.md`](docker/README.md#entity-identifiers-key-vs-ref).
+
 ## Publishing the image
 
 ```bash
