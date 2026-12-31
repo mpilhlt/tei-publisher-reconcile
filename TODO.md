@@ -318,6 +318,17 @@ a paper cut worth fixing deliberately rather than by accident:
   `registers-roundtrip.xqm` (`new-work/organization/term-gets-a-real-id`, `existing-work-id-is-kept`)
   and by `annotate-register-editor.cy.js`, which now asserts the saved entry comes back as
   `work-<number>` and deletes it afterwards (it also leaked one `work-NEW` entry per run before).
+- **Fixed (pinned, not a wart): the form templates shipped an empty `xml:id`.** `work-template.xml`
+  and `organization-template.xml` had `<bibl xml:id="">` / `<org xml:id="">`, and that value is not
+  dropped on the way out — `rapi:form-template` serves the template document verbatim, so the form
+  instance the editor loads really contained `xml:id=""` (checked against a live app). An empty
+  string is not a legal ID, so every consumer that keys on `xml:id` had to special-case a value that
+  means "no identity yet"; the `person` and `place` templates carry no `xml:id` at all, and
+  `rapi:prepare-record` already treats empty and absent alike. Attribute removed from both (plus
+  `demo-data`'s copy and the `tei-publisher-app` mirror), pinned by `registers-roundtrip.xqm`'s
+  `no-template-record-has-an-empty-id`, which asserts it across the whole template collection —
+  red first (14 tests, 1 failure), green after (14/14). `annotate-register-editor.cy.js` re-run:
+  5/5.
 
 ## CI: what each repository's runs actually cover
 
