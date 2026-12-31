@@ -1,9 +1,13 @@
 #!/usr/bin/env bash
-# ci-run-xqsuite.sh — runs the reconcile profile's XQSuite unit test modules against a
-# generated app and exits nonzero if anything failed, errored, or the suite itself
-# couldn't even load (a compile error surfaces as an <exception> envelope, not a
-# <testsuites> report - checked for explicitly, since a naive failures="0" grep would
-# otherwise treat that as a false pass).
+# ci-run-xqsuite.sh — runs this project's XQSuite unit test modules against a generated
+# app and exits nonzero if anything failed, errored, or the suite itself couldn't even
+# load (a compile error surfaces as an <exception> envelope, not a <testsuites> report -
+# checked for explicitly, since a naive failures="0" grep would otherwise treat that as a
+# false pass).
+#
+# Suites: the reconcile profile's own (config / conditions / negotiation) plus, when the app
+# was generated from a base10 profile that ships test/xqsuite, base10's register-copy suite
+# (the render-back-onto-TEI snapshot contract of rapi:create-record).
 #
 # Usage: ci-run-xqsuite.sh <abbrev> [server]
 set -euo pipefail
@@ -11,14 +15,42 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 
 ABBREV="${1:?usage: ci-run-xqsuite.sh <abbrev> [server]}"
 SERVER="${2:-http://localhost:8080}"
+USER="${EXISTDB_USER:-admin}"
+PASS="${EXISTDB_PASS:-}"
+
+IMPORTS=""
+NS=""
+add_suite() {
+  # add_suite <prefix> <namespace> <path-under-test/xqsuite>
+  IMPORTS="${IMPORTS}import module namespace ${1}=\"${2}\" at \"xmldb:exist:///db/apps/${ABBREV}/test/xqsuite/${3}\";
+"
+  if [ -z "$NS" ]; then
+    NS="util:list-functions(\"${2}\")"
+  else
+    NS="${NS}, util:list-functions(\"${2}\")"
+  fi
+}
+
+add_suite t1 "http://teipublisher.com/api/reconcile/config/test" "reconcile-config.xqm"
+add_suite t2 "http://teipublisher.com/api/reconcile/conditions/test" "reconcile-conditions.xqm"
+add_suite t3 "http://teipublisher.com/api/reconcile/negotiation/test" "reconcile-negotiation.xqm"
+
+# base10's suite is optional: a stock base10 profile ships no test/xqsuite, so probe for the
+# module instead of assuming it is deployed (a missing module would fail the whole query).
+# Probed via the collection listing, not a REST GET: a plain GET on a .xqm *executes* it and
+# ?_source=yes is not permitted for these resources.
+BASE10_MODULE="/db/apps/${ABBREV}/test/xqsuite/registers-copy.xqm"
+PROBE="'registers-copy.xqm' = xmldb:get-child-resources('/db/apps/${ABBREV}/test/xqsuite')"
+if [ "$(EXISTDB_SERVER="$SERVER" EXISTDB_USER="$USER" EXISTDB_PASS="$PASS" "$HERE/ad-hoc-xquery.sh" <<< "$PROBE" | tr -d '[:space:]')" = "true" ]; then
+  add_suite t4 "http://teipublisher.com/api/registers/copy/test" "registers-copy.xqm"
+else
+  echo "note: ${BASE10_MODULE} not deployed, skipping the base10 register-copy suite" >&2
+fi
 
 QUERY="$(mktemp)"
 cat > "$QUERY" << XQEOF
-import module namespace t1="http://teipublisher.com/api/reconcile/config/test" at "xmldb:exist:///db/apps/$ABBREV/test/xqsuite/reconcile-config.xqm";
-import module namespace t2="http://teipublisher.com/api/reconcile/conditions/test" at "xmldb:exist:///db/apps/$ABBREV/test/xqsuite/reconcile-conditions.xqm";
-import module namespace t3="http://teipublisher.com/api/reconcile/negotiation/test" at "xmldb:exist:///db/apps/$ABBREV/test/xqsuite/reconcile-negotiation.xqm";
-import module namespace test="http://exist-db.org/xquery/xqsuite" at "resource:org/exist/xquery/lib/xqsuite/xqsuite.xql";
-test:suite((util:list-functions("http://teipublisher.com/api/reconcile/config/test"), util:list-functions("http://teipublisher.com/api/reconcile/conditions/test"), util:list-functions("http://teipublisher.com/api/reconcile/negotiation/test")))
+${IMPORTS}import module namespace test="http://exist-db.org/xquery/xqsuite" at "resource:org/exist/xquery/lib/xqsuite/xqsuite.xql";
+test:suite((${NS}))
 XQEOF
 
 RESULT="$(EXISTDB_SERVER="$SERVER" "$HERE/ad-hoc-xquery.sh" "$QUERY")"

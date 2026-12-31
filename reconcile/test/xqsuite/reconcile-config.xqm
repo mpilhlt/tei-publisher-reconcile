@@ -2,9 +2,10 @@ xquery version "3.1";
 
 (:~
  : XQSuite unit tests proving reconcile-config.xql's pluggability contract, decoupled
- : from HTTP (layer 1 of the test pyramid — see
- : skills/teipublisher-reconciliation-testing/SKILL.md). Two things are checked:
- : (1) the shipped defaults actually work against real register data, and (2) the
+ : from HTTP — the cheapest layer of this profile's test pyramid, run against pure
+ : logic before ever touching the generated app's own Cypress API/GUI suites. Two
+ : things are checked: (1) the shipped defaults actually work against real register
+ : data, and (2) the
  : *mechanism* a custom config relies on — function-item extractors, xs:string XPath
  : extractors evaluated via util:eval, and a swappable $reconc-config:SCORE — behaves as
  : documented, using deliberately different (non-default) stand-ins so this doesn't
@@ -211,4 +212,88 @@ function t:request-size-caps-are-positive-integers() {
         $reconc-config:MAX_EXTEND_PROPERTIES
     )
     satisfies $limit instance of xs:integer and $limit gt 0
+};
+
+(:~ "link" - the human-facing URL of an entity outside this application - is derived from
+ : identifiers already stored in the register record (a <ptr> target, or a GND
+ : identifier/id), never fetched: the register is the snapshot. Every type advertises it,
+ : so a custom "extend:"-less `fields="...=link"` mapping and /extend/propose agree. :)
+declare
+    %test:assertTrue
+function t:every-type-advertises-a-link-property() {
+    every $type-id in map:keys($reconc-config:TYPES)
+    satisfies map:contains($reconc-config:TYPES?($type-id)?properties, "link")
+};
+
+declare
+    %test:assertEquals(
+        "https://d-nb.info/gnd/118540238",
+        "https://d-nb.info/gnd/118540238",
+        "https://d-nb.info/gnd/118540238"
+    )
+function t:gnd-uri-accepts-uri-bare-number-and-local-convention() {
+    (
+        reconc-config:gnd-uri-from-id("https://d-nb.info/gnd/118540238"),
+        reconc-config:gnd-uri-from-id("118540238"),
+        reconc-config:gnd-uri-from-id("gnd-118540238")
+    )
+};
+
+declare
+    %test:assertEmpty
+function t:gnd-uri-rejects-non-gnd-ids() {
+    (
+        reconc-config:gnd-uri-from-id("kbga-actors-403"),
+        reconc-config:gnd-uri-from-id("geo-3117735"),
+        reconc-config:gnd-uri-from-id("")
+    )
+};
+
+declare
+    %test:assertEquals("https://d-nb.info/gnd/118540238") function t:person-link-prefers-a-stored-ptr() {
+    let $person :=
+        <person xmlns="http://www.tei-c.org/ns/1.0" xml:id="gnd-118540238">
+            <persName type="main">Goethe</persName>
+            <ptr type="gnd" target="https://d-nb.info/gnd/118540238"/>
+        </person>
+    return (($reconc-config:TYPES?person?properties?link?value)($person))[1]
+};
+
+declare
+    %test:assertEquals("https://d-nb.info/gnd/137224435") function t:person-link-derives-from-a-gnd-id-without-ptr() {
+    let $person :=
+        <person xmlns="http://www.tei-c.org/ns/1.0" xml:id="gnd-137224435">
+            <persName type="main">Sailer</persName>
+        </person>
+    return (($reconc-config:TYPES?person?properties?link?value)($person))[1]
+};
+
+declare
+    %test:assertEmpty function t:person-link-is-empty-for-a-plain-local-person() {
+    let $person :=
+        <person xmlns="http://www.tei-c.org/ns/1.0" xml:id="kbga-actors-403">
+            <persName type="main">Thurneysen</persName>
+        </person>
+    return (($reconc-config:TYPES?person?properties?link?value)($person))[1]
+};
+
+declare
+    %test:assertEquals("https://www.geonames.org/3117735") function t:place-link-is-the-geonames-ptr() {
+    let $place :=
+        <place xmlns="http://www.tei-c.org/ns/1.0" xml:id="geo-3117735">
+            <placeName type="main">Madrid</placeName>
+            <ptr type="geonames" target="https://www.geonames.org/3117735"/>
+            <ptr type="info" target="https://en.wikipedia.org/wiki/Madrid"/>
+        </place>
+    return (($reconc-config:TYPES?place?properties?link?value)($place))[1]
+};
+
+declare
+    %test:assertEquals("https://d-nb.info/gnd/4211173-0") function t:work-link-derives-from-its-gnd-idno() {
+    let $work :=
+        <bibl xmlns="http://www.tei-c.org/ns/1.0" xml:id="dantiscus-work-1" type="work">
+            <title type="main">Hymnus</title>
+            <idno type="GND">gnd-4211173-0</idno>
+        </bibl>
+    return (($reconc-config:TYPES?work?properties?link?value)($work))[1]
 };
