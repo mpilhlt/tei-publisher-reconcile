@@ -6,10 +6,12 @@ resolved** then — either because they need a decision from upstream, or becaus
 disproportionate to the risk right now.
 
 Everything here is a *known* gap, not an oversight: the runtime behavior and the conformance gates
-are green as of `2026-12-31`, last verified on the demo image `tp-reconc-demo:2026-12-31-conf642`
+are green as of `2026-12-31`, last verified on the demo image `tp-reconc-demo:2026-12-31-0ddd425`
 (TEI Publisher **11.0.2** on eXist 6.4.0 with 6.4.2's module restrictions, roaster **2.1.5**;
-XQSuite 84/84 in 5 suites, Cypress 98/98 across the six maintained specs, CORS check, and both
-local testbenches — artifacts under `reconcile/doc/testbench-runs/`, labelled with that tag).
+XQSuite 84/84 in 5 suites on the demo app *and* on the legacy-convention app, Cypress 107/107
+across the eight maintained specs, the entity-identifier specs green against both conventions,
+CORS check, and both local testbenches — artifacts under `reconcile/doc/testbench-runs/`,
+labelled with that tag).
 
 ## Platform: TEI Publisher 11.0.2
 

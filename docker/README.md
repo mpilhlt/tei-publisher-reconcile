@@ -520,6 +520,31 @@ note above), then verified from a fresh container on a clean volume:
   custom element upgrades, and the GUI suites fail while the API suites stay green. Restart, wait
   for `Ready:`, then run the GUI tests.
 
+### Image `2026-12-31-0ddd425`: configurable entity ids, both conventions proven
+
+Same base and hardening as the image below, built from outer `0ddd425`, jinks `8f5a32ea` and
+`tei-publisher-components` `e16b9c20` (the `@key`/`@ref` work). Verified from a fresh container on
+a clean volume:
+
+- `features.annotate.configs.tei.key` is one setting: this app writes the id+label convention (id
+  → `@ref`, label → `@key`, plus `@link` and the GND id), while `docker/app-config-keylegacy.json`
+  generates a second app from the *same* profiles that keeps upstream's convention (id → `@key`,
+  nothing else written).
+- XQSuite: all suites pass on **both** apps — 84 tests in 5 suites each.
+- Cypress on the demo app: **107/107** (API 73 + 5 + 4 + 8, GUI 5 + 8 + 3 + 1).
+- `run-convention-matrix.sh --gui`: the entity-identifier specs pass unchanged against both apps
+  (8 storage-level tests and the editor spec in each) — that is the assertion, since they derive
+  every expectation from the app's own configured attribute.
+- `cors-check.sh`: green. Both local testbenches (1.0 and 0.2) pass —
+  `result-2026-12-31-0ddd425.txt` and the screenshots under
+  `reconcile/doc/testbench-runs/{0.2,1.0}/2026-12-31-0ddd425-*`.
+
+Two behavioural notes worth keeping in mind when reading older sections below: the eight specs
+above (not six) are the maintained set, and `annotate-reconciliation.cy.js` no longer patches the
+deployed template's `fields` attribute — it asserts the rendered mapping instead, because the page
+derives it from the configuration. The old guard outlived its run and hardcoded one convention into
+a template every other spec shares.
+
 ### Image `2026-12-31-conf642`: same base + eXist 6.4.2 module restrictions
 
 Built from the same base as above plus the `confhard` stage and `patchStaticXslfoImport()`, and
