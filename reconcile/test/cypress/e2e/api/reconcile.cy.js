@@ -333,7 +333,18 @@ describe('suggest/flyout (0.2 legacy hover preview)', () => {
   // ReconciliationService.info() in tei-publisher-components). Before the fix, a persName
   // containing a literal "<script>" came back completely unescaped in this response.
   describe('escapes document-sourced content (regression, XSS)', () => {
-    const personDoc = '/db/apps/tp-reconc/data/registers/persons.xml'
+    // This test edits register data through the REST API, so it needs the eXist collection
+    // behind Cypress.config('baseUrl') - the DB path, not the app route. The app abbreviation
+    // differs between environments ('tp-reconc' for the local demo app, 'tp-reconc-ci' where
+    // the outer repo's CI generates a throwaway app), so it must be derived, never hardcoded:
+    // with a literal '/db/apps/tp-reconc/...' path the XQuery below matched no element outside
+    // the local setup, the update was a silent no-op, the flyout kept returning the untouched
+    // name - and the assertion still passed, because the demo app happens to use that exact
+    // abbreviation. It only failed once CI ran the same spec against a differently named app.
+    const appCollection = () =>
+      (Cypress.config('baseUrl') || '').replace(/^.*\/exist\/apps\//, '/db/apps/')
+    const restDb = () => `${new URL(Cypress.config('baseUrl')).origin}/exist/rest/db`
+
     const targetId = 'gnd-119442086'
     const originalName = 'Dantiscus, Ioannes'
     const payloadName = 'Dantiscus, Ioannes<script>alert(document.domain)</script>'
@@ -341,12 +352,12 @@ describe('suggest/flyout (0.2 legacy hover preview)', () => {
     function setPersName(value) {
       const query = `
         declare namespace tei="http://www.tei-c.org/ns/1.0";
-        let $e := doc("${personDoc}")//tei:person[@xml:id="${targetId}"]/tei:persName[1]
+        let $e := doc("${appCollection()}/data/registers/persons.xml")//tei:person[@xml:id="${targetId}"]/tei:persName[1]
         return (update value $e with "${value.replace(/</g, '&lt;').replace(/>/g, '&gt;')}", "ok")
       `
       return cy.request({
         method: 'POST',
-        url: 'http://localhost:8080/exist/rest/db',
+        url: restDb(),
         auth: { user: 'admin', password: '' },
         headers: { 'Content-Type': 'application/xml' },
         body: `<query xmlns="http://exist.sourceforge.net/NS/exist" wrap="no"><text><![CDATA[${query}]]></text></query>`,

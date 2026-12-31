@@ -1,15 +1,16 @@
-# CI for the `reconcile` Jinks profile: boots a stock TEI Publisher v10 container,
-# uploads this repo's profile source into its Jinks server (a fresh container has
-# never heard of our custom "reconcile" profile - see
-# skills/teipublisher-reconciliation-testing/scripts/ci-bootstrap-profile.sh for why
-# a plain file upload isn't enough), generates a throwaway test app extending
-# base10+demo-data+registers+reconcile (mirroring the local "tp-reconc" demo app),
-# then runs the same Cypress + XQSuite suites used throughout local development.
+# CI for the `reconcile` Jinks profile: boots a stock TEI Publisher v11 container,
+# replaces its bundled roaster with a build of this project's roaster fork (the route
+# anchoring and `+json` request-body fixes the suite pins are not in any released build),
+# uploads this repo's profile source into the container's Jinks server (a fresh container
+# has never heard of our custom "reconcile" profile - see
+# skills/teipublisher-reconciliation-testing/scripts/ci-bootstrap-profile.sh for why a
+# plain file upload isn't enough), generates a throwaway test app extending
+# base10+demo-data+registers+reconcile (mirroring the local "tp-reconc" demo app), then runs
+# the same Cypress + XQSuite suites used throughout local development.
 #
-# Deliberately pins the eXist/TEI Publisher image to :10.0.0, matching this project's
-# own documented reproducibility rationale (see AGENTS.md), rather than testing a
-# matrix of versions - this profile has no eXist-version-compatibility concerns of
-# its own to cover.
+# The image is pinned to :11.0.2, matching docker/Dockerfile and this project's documented
+# reproducibility rationale (see AGENTS.md), rather than testing a matrix of versions - this
+# profile has no eXist-version-compatibility concerns of its own to cover.
 
 name: CI
 
@@ -20,8 +21,12 @@ on:
       - main
 
 env:
-  TEIPUB_IMAGE: docker.io/existdb/teipublisher:10.0.0
+  TEIPUB_IMAGE: docker.io/existdb/teipublisher:11.0.2
   APP_ABBREV: tp-reconc-ci
+  # 1.x backport of the roaster fixes, so the bundled base10 profile's `roaster semver="1"`
+  # dependency is satisfied without widening it (see "Replace the bundled roaster in the
+  # container" step below).
+  ROASTER_BRANCH: fix/roaster-1.x-route-regex
 
 jobs:
   test:
@@ -50,6 +55,38 @@ jobs:
       - name: Start TEI Publisher container
         run: |
           docker run -d --rm --name teipub -p 8080:8080 "$TEIPUB_IMAGE"
+
+      # The stock image's bundled roaster is missing two fixes the reconciliation suite
+      # pins: route anchoring (/api/reconcile/v0.2 must not be answered by the manifest
+      # route) and structured syntax suffixes in request Content-Types
+      # (application/reconciliation.v1+json). Both live only in this project's roaster
+      # fork, so CI builds that branch and swaps it into the running container.
+      - name: Checkout roaster fork
+        uses: actions/checkout@v6
+        with:
+          repository: mpilhlt/tei-publisher-roaster
+          ref: ${{ env.ROASTER_BRANCH }}
+          path: roaster-src
+
+      - name: Build roaster .xar
+        working-directory: roaster-src
+        run: |
+          npm ci --no-audit --no-fund
+          npm run build
+          ls -la dist/
+
+      # Installs ours as the *only* version (uninstalling the bundled one first - the
+      # script explains why installing next to it is silently inert), then restarts the
+      # container and waits until the Jinks server answers again.
+      - name: Replace the bundled roaster in the container
+        timeout-minutes: 6
+        run: |
+          skills/teipublisher-reconciliation-testing/scripts/ci-install-roaster.sh roaster-src/dist/roaster-*.xar http://localhost:8080
+          docker restart teipub
+          until curl -sSL -o /dev/null -w '%{http_code}' http://localhost:8080/exist/apps/jinks/ 2>/dev/null | grep -q 200; do
+            echo "Still waiting after restart..."
+            sleep 5
+          done
 
       - name: Wait for Jinks server to be ready
         timeout-minutes: 3
