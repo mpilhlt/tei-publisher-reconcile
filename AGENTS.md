@@ -300,6 +300,17 @@ app, whichever profile.
   most reliable way to prove a fix doesn't depend on leftover, hand-patched DB state — just expect to
   re-seed any manually-created test data afterward (or set it up via an XQuery `before()` hook in
   tests instead of relying on it persisting).
+- **`jinks update --reinstall` also deletes `/db/apps/<abbrev>/resources/lib/` — the *components*
+  bundle — because that directory is not profile-managed: `docker/entrypoint.js` uploads the built
+  `tei-publisher-components` dist there on every boot instead (and `resources/i18n/` next to it).
+  After a reinstall the app therefore serves `404` for `pb-components-bundle.js`, so no custom
+  element upgrades: the page returns `200` with valid HTML, but `pb-view-annotate` has no shadow
+  root, no `.annotation.authority` span exists, fore's widget inputs exist yet are "hidden from
+  view", and Cypress reports things like "Expected the subject to host a shadow root" for
+  configurations that were green minutes earlier. Not an app bug — restart the container
+  (`podman restart <container>`, ~1–2 min while it recompiles ODDs) to re-deploy components, then
+  re-run the GUI specs. API/Cypress-API suites are unaffected, which makes this look like a
+  selective GUI regression if you don't know about it.
 - **The base Docker image can bundle profile content that's stale relative to (or simply different
   from) what's in the `tei-publisher-jinks` git history.** Don't assume "what's actually deployed in
   a fresh container" matches "the latest source in the jinks repo" — compare explicitly

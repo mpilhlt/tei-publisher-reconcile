@@ -300,6 +300,24 @@ a paper cut worth fixing deliberately rather than by accident:
   (today: the order the connector's `buildProperties` inserted, e.g. `link ref key`). Harmless —
   the data model is what matters and the tests compare canonically — but if a diff-stability
   guarantee is ever wanted, sort the keys when the attributes are written.
+- **The two register read routes disagree about "not found", and that is a test trap.** `GET
+  /api/register/{id}` is the *XML* route the editors use: for an id that does not resolve it
+  answers `200` with the blank `<type>-NEW` template (that is how the "new entry" form is loaded),
+  and a literal `<type>-NEW` id *always* answers `200`. Only `GET /api/register/{type}/{id}`
+  reports absence (`404`) — but it ignores `Accept: application/xml` (answers `200` with an empty
+  XML body), so there absence is readable from the status only. A cleanup assertion written
+  against the one-segment route therefore "passes" against a leaked entry; the roundtrip specs use
+  the one-segment route only to read a *stored* entry's content and the typed route to prove
+  absence.
+- **Fixed (pinned, not a wart): a new entry keeps its `<type>-NEW` placeholder id** — for `work`,
+  `organization` and `term` it *used* to be stored literally as `work-NEW`/`organization-NEW`/
+  `term-NEW`, because `rapi:prepare-record` only rewrote `@xml:id` for person and place. Every new
+  entry of those types overwrote the previous one, and a saved entry could not be reloaded by a
+  real id. Fixed in `base10/modules/registers.xql` (`rapi:prepare-record` now stamps the next free
+  id for every type, and `rapi:save` maps `<category>` onto the register-map key `term`); pinned by
+  `registers-roundtrip.xqm` (`new-work/organization/term-gets-a-real-id`, `existing-work-id-is-kept`)
+  and by `annotate-register-editor.cy.js`, which now asserts the saved entry comes back as
+  `work-<number>` and deletes it afterwards (it also leaked one `work-NEW` entry per run before).
 
 ## Lower priority
 

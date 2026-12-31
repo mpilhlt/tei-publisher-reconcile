@@ -438,6 +438,11 @@ note above), then verified from a fresh container on a clean volume:
   volume: the deploy succeeds (it used to die with `StackOverflowError`/500 when `.odd` uploads were
   stored as binary), the identity checks above still read 109/18 specs, and `/api/reconcile` plus
   the annotate route still answer 200 with the `annotation … authority` classes intact.
+  The restart is not optional: `--reinstall` removes the app's `resources/lib/` (the components
+  bundle is uploaded by this entrypoint on every boot, not by Jinks), so until the container
+  restarts the pages load without any web components — `pb-components-bundle.js` answers 404, no
+  custom element upgrades, and the GUI suites fail while the API suites stay green. Restart, wait
+  for `Ready:`, then run the GUI tests.
 
 One more log line is expected and **not** a bug: `pb-login`'s own `_checkLogin` component
 (`tei-publisher-components/src/pb-login.js`) issues an unauthenticated status-check POST to
