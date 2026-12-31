@@ -450,7 +450,7 @@ Verified against the fresh image (`tp-reconc-demo:merge-test`, container on a cl
   work against the endpoint. Screenshots + captured text are in
   `reconcile/doc/testbench-runs/{0.2,1.0}/*merge-2026-12-30*`.
 
-### Current image: TEI Publisher 11.0.2, roaster 2.1.5
+### Image `2026-12-31-2fd2079`: TEI Publisher 11.0.2, roaster 2.1.5
 
 `tp-reconc-demo:2026-12-31-2fd2079` — built on `existdb/teipublisher:11.0.2`, with the bundled
 `tei-publisher-lib` 6.1.2 / `roaster` 1.13.1 replaced by 6.2.0 / 2.1.5 (see the package-replacement
@@ -490,7 +490,7 @@ note above), then verified from a fresh container on a clean volume:
   custom element upgrades, and the GUI suites fail while the API suites stay green. Restart, wait
   for `Ready:`, then run the GUI tests.
 
-### Current image: `2026-12-31-conf642` (eXist 6.4.2 module restrictions)
+### Image `2026-12-31-conf642`: same base + eXist 6.4.2 module restrictions
 
 Built from the same base as above plus the `confhard` stage and `patchStaticXslfoImport()`, and
 verified from a fresh container on a clean volume:
