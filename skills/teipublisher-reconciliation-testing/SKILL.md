@@ -112,6 +112,14 @@ scripts it uses are the ones to reach for when a green run locally disagrees wit
 | `scripts/ci-assemble-checkout.sh <abbrev> <dir> [server]` | assembles a runnable Cypress project from the deployed app, without needing `jinks update --sync` |
 | `scripts/ci-run-xqsuite.sh <abbrev> [server]` | composes and runs the XQSuite modules, failing on a compile error rather than on a `failures="0"` grep |
 
+**CI also runs on a hardened `conf.xml`.** eXist 6.4.2 disables the `jndi`, `mail`, `sql` and
+`xslfo` modules by default, while the pinned image (TEI Publisher 11.0.2) ships 6.4.0 with all four
+enabled. The workflow applies `docker/harden-conf.js` to the container before anything else and then
+asserts that all four URIs really are unimportable, so "our code does not depend on them" is checked
+on every run instead of being an assumption. Only the URI-only form is asserted: on 6.4.0 an import
+that names the Java class still resolves (`IMPORTED`), whereas 6.4.2 also forbids that
+(`err:XQST0059`) — see `docker/README.md`, "Hardening `conf.xml` like eXist 6.4.2".
+
 **Why the roaster swap is not optional in CI:** two behaviours the suite pins are not in any
 released roaster build — route anchoring (`/api/reconcile/v0.2` must not be answered by the
 manifest route) and RFC 6839 structured syntax suffixes in request `Content-Type`s
