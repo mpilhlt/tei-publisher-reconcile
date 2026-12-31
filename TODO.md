@@ -223,6 +223,54 @@ Not a reconciliation issue — found while recreating the documentation figures 
   byte-identical for the shared `ann-*.png` files; the reconciliation docs were backported there
   (see the README of that repository) rather than left frozen.
 
+## `schema/jinks.json` rejects every config.json
+
+Own issue/PR for `eeditiones/jinks`, deliberately **kept out of this branch** — it is unrelated to
+the reconciliation/annotate work and would have mixed an upstream-wide defect fix into it.
+
+- **The defect.** `schema/jinks.json`'s root `patternProperties` block exists only to declare the
+  `$replace` merge directive, but it reads `"^[^$].*": {"type": "object", ...}`. `patternProperties`
+  applies *in addition to* `properties`, so it says every top-level value must be a JSON object —
+  and therefore rejects `id`, `label`, `description`, `type`, `depends`, `order`, `version`, … in
+  **every** config file. Measured with ajv 8.20 (draft-07) on the schema exactly as committed:
+  **36 of 36** shipped `profiles/*/config.json` are invalid, including ones this project never
+  touched. As of `2026-12-31` the file is byte-identical to `eeditiones/jinks` `main`
+  (`1866720ae74137aa732916baa3cdaa0b68edcbfa`), so the fork is not the cause.
+- **Why nobody noticed.** `test/cypress/e2e/validate.cy.js` does not validate against the schema
+  file: it registers a *reduced* copy — `{$schema, $id, type, properties, required,
+  additionalProperties: true}` — which throws `patternProperties` away. So the suite is green while
+  the schema itself is unusable for validation, and `$replace` has no test at all. (The schema is
+  not dead weight regardless: `resources/scripts/jinn-monaco-editor.js` fetches it to drive
+  completion in the app's JSON config editor, which is why an undescribed setting still matters —
+  see below.)
+- **The fix, tried and reverted** (re-apply as-is for the PR): make the `$replace` rule conditional
+  on the value actually being an object —
+
+  ```json
+  "patternProperties": {
+      "^[^$].*": {
+          "if": { "type": "object" },
+          "then": { "properties": { "$replace": { ... unchanged ... } } }
+      }
+  }
+  ```
+
+  With that one change the same 36 files validate (`0 invalid`) and nothing gets looser for
+  non-objects. Then un-strip `validate.cy.js` (register the schema file itself) so the block is
+  covered — that flips the suite from `5 passing, 2 failing` (before) to `7 passing` (after).
+  Worth deciding in the same PR whether `$replace` should be declared *per object* with merge
+  semantics instead of globally by pattern.
+- **Related, same area: settings that are shipped but undescribed.** `additionalProperties: true`
+  everywhere means this never fails validation, it only means no completion and free typos. Found
+  while auditing (one of them, `features.annotate.configs.*.keyMap`, **is** declared now because
+  this project ships it): `features.dts`, `features.playground`, `features.register.map`,
+  `features.jinntap.default-format`, `features.browse.{sort,field}.default`, `features.browse.read-only`,
+  `features.toolbar.progress.enabled`, `defaults.{direction,odd-root,odd-internal,upload}`,
+  `indexing.{tei,jats,docbook}`, `pkg.{dependencies,permissions}`, `static.collections`,
+  `test.cypress.env`, `theme.{texture,layout.*,fonts.content.line-height,landing.*}`,
+  `collection-config.doc.media`. `describePath()` in `validate.cy.js` can assert these once the
+  schema validates for real.
+
 ## Lower priority
 
 - **Response caching.** The spec's example shows `Cache-Control: public, max-age=300` on a

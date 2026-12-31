@@ -224,6 +224,27 @@ Learned while building this profile and debugging the pre-existing `annotate` pr
 this is reconcile-specific; keep it in mind for any future work on a Jinks-generated TEI Publisher
 app, whichever profile.
 
+- **`tei-publisher-jinks`'s `schema/jinks.json` is not just documentation — it is the completion
+  source the running app's JSON editor (`resources/scripts/jinn-monaco-editor.js`) fetches at
+  request time.** Three things to know. (a) The schema allows unknown properties everywhere
+  (`additionalProperties: true`), so "my config validates" says *nothing* about whether a setting is
+  described — an undeclared key is silently accepted, gets no completion, and can be misspelt freely.
+  Assert description separately (see `describePath()` in
+  `tei-publisher-jinks/test/cypress/e2e/validate.cy.js`, which resolves
+  `properties`/`patternProperties`/`additionalProperties`); that is how
+  `features.annotate.configs.*.keyMap` came to be declared. (b) **The schema as committed rejects
+  every config file**: the root `patternProperties` block that declares the `$replace` merge
+  directive says `{"type": "object"}`, which — `patternProperties` applying *in addition to*
+  `properties` — requires every top-level value to be a JSON object. All 36 shipped profile configs
+  fail, and the file is still byte-identical to `eeditiones/jinks` `main`; the fix is written up in
+  `TODO.md` ("`schema/jinks.json` rejects every config.json") and deliberately left for its own
+  upstream issue/PR, **not** to be folded into unrelated feature work. (c) `validate.cy.js`
+  therefore validates against a reduced `properties`-only copy; don't read its green as "the schema
+  is fine". Run it with `npx cypress run --spec test/cypress/e2e/validate.cy.js` inside
+  `tei-publisher-jinks` (no server needed; the spec only reads files) — but note
+  `XDG_CACHE_HOME=/dev/shm` on this host, so the Cypress binary has to be a version already unpacked
+  under `/dev/shm/Cypress`, or `npm i` will try to download another one.
+
 - **Deploy edited profile files to *two* places, not one: the Jinks-registered profile
   (`/db/apps/jinks/profiles/<name>/...`) *and* the live app (`/db/apps/<abbrev>/...`).** A live-app-
   only patch (quick to do while iterating) silently vanishes on the next `jinks update`/`create` —
