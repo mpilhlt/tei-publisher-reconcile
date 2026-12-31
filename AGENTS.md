@@ -187,7 +187,12 @@ the running code is the new code before debugging logic.
   first of `@ref`/`@key` that actually resolves to an entry. Pinned by
   `base10/test/xqsuite/registers-copy.xqm` (22 cases), `base10/test/cypress/e2e/api/registers.cy.js`
   and `annotate/test/cypress/e2e/gui/annotate-register-editor.cy.js` — change the contract there
-  first, then the code.
+  first, then the code. The **roundtrip** half of it (save → reload → entry absent → entry present
+  must not change the document, and a rebuilt entry must be identical) is pinned by
+  `base10/test/xqsuite/registers-roundtrip.xqm`, `annotate/test/cypress/e2e/api/roundtrip.cy.js` and
+  `annotate/test/cypress/e2e/gui/annotate-roundtrip.cy.js`; the client-side halves (copy contract,
+  popup lookup order, determinism) live in
+  `tei-publisher-components/test/authority-connectors.test.js`.
 - **Definition of done is not "curl works"** — see below.
 
 ---

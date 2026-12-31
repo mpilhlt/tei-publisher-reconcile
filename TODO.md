@@ -271,7 +271,43 @@ the reconciliation/annotate work and would have mixed an upstream-wide defect fi
   `collection-config.doc.media`. `describePath()` in `validate.cy.js` can assert these once the
   schema validates for real.
 
+## Annotated document ↔ local register entry: known rough edges
+
+Found while writing the roundtrip tests (`annotate/test/cypress/e2e/api/roundtrip.cy.js`,
+`annotate/test/cypress/e2e/gui/annotate-roundtrip.cy.js`, `base10/test/xqsuite/registers-roundtrip.xqm`).
+None of them breaks the contract those tests pin (document = identity, entry = prose), but each is
+a paper cut worth fixing deliberately rather than by accident:
+
+- **`DELETE /api/register/{id}` is a stub.** `rapi:delete` answers `204` and returns
+  `"Entry not deleted, this feature is not yet implemented"` — the entry stays. Every spec that
+  creates an entry therefore deletes it with an XQuery update, and `annotate-register-editor.cy.js`
+  used to leak its fixture on every run because its `after()` relied on that route. Finish the
+  handler (and keep the specs' XQuery cleanup as a second check) before documenting deletion as a
+  feature anywhere.
+- **`rapi:local-search-strings` repeats a person's label once per `persName`.** It collects
+  `$entry//tei:persName` (main *and* sort form), so a person yields `["Heyn, Piet", "Heyn, Piet"]`;
+  the popup and the `strings` array of `GET /api/register/{type}/{id}` show the duplicate. Dedupe
+  (or restrict to `@type="main"` plus variants) — pinned as-is in
+  `registers-roundtrip.xqm` so a change is a deliberate test change.
+- **`Custom.info()` can never reject, so its fallback is dead code.** It asks the *unprefixed*
+  `ReconciliationService` connector first (that connector accepts every id), and this app's own
+  `/api/reconcile/preview` answers `200` with the literal text "Entity not found." for an unknown
+  id. A missing entity therefore renders a successful, empty-looking preview instead of falling
+  through to the next connector or the JSON dump. Works out visually ("not found" is shown), but
+  the ordering is accidental: ask the register first (it already does), then only connectors whose
+  `accepts(id)` is true, and treat a "not found" preview as a miss.
+- **Attribute order in a saved document follows `map:keys($properties)`**, i.e. it is unspecified
+  (today: the order the connector's `buildProperties` inserted, e.g. `link ref key`). Harmless —
+  the data model is what matters and the tests compare canonically — but if a diff-stability
+  guarantee is ever wanted, sort the keys when the attributes are written.
+
 ## Lower priority
+
+- **A POST with no body at all (`/api/reconcile`, no `Content-Type`, no payload) answers `500
+  err:XPTY0004` instead of an empty 0.2 batch** — `reconcile-api.xql` dereferences
+  `$raw-body?queries` when `$raw-body` is the empty sequence. `cors-check.sh` posts without a body,
+  so its "Real POST" line always shows that 500 (it only asserts the CORS header, so the check
+  itself stays green). One-line fix: `let $body := ($raw-body, map {})[1]` before the lookups.
 
 - **Response caching.** The spec's example shows `Cache-Control: public, max-age=300` on a
   negotiated manifest; we inherit eXist's default `no-cache`. Not required, but if the manifest
