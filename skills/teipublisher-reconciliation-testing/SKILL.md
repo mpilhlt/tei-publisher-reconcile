@@ -84,6 +84,14 @@ local testbench 0.2 AND 1.0  ← conformance gate
 `scripts/regenerate.sh` wrap the two jinks-cli steps. First-time creation of the app uses
 `jinks create <app> -c <config>` (see the jinks-profiles reference).
 
+When `jinks watch` is not what you want (it re-uploads a whole profile on every save, and cannot
+push just "the files git says changed"), use `scripts/upload-profile.sh <profile> <dir>`, optionally
+with `--only <list-file>` for a subset. It uploads with a Content-Type derived from the file's real
+type **and verifies that every ODD landed as an XML resource** — do not hand-roll an uploader or
+reuse a generic "deploy a tree" helper for profile source. See the jinks-profiles reference on the
+`application/octet-stream` trap: a binary-stored `.odd` silently turns into a self-referencing
+starter ODD and breaks the *deploy* with a bare `StackOverflowError`/HTTP 500.
+
 If a change doesn't take effect: confirm `jinks watch` actually synced it (it prints each upload),
 then that you re-ran `jinks update <app>`; remember **`.tpl.*` files must be regenerated** so the
 template expands — uploading the raw `.tpl.json` does nothing on its own. **Confirm the running

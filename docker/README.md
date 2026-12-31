@@ -166,6 +166,21 @@ here (`entrypoint.js`, jinks-cli) runs as plain Node scripts invoked directly
 copied in from a normal `node:20-slim` image. See `entrypoint.js`'s own header comment for the
 full first-boot sequence.
 
+Two details in that sequence are worth knowing before changing it:
+
+- **Every upload must carry the right Content-Type.** `entrypoint.js`'s `CONTENT_TYPES` maps `.odd`
+  to `application/xml` alongside `.xml`; leaving it to the `application/octet-stream` fallback
+  stores the ODD as a *binary* eXist resource. Jinks copies that binary resource type into the
+  generated app, base10's `teip:custom-odd-install` hook then fails its `doc-available()` check and
+  stamps its blank starter (`<schemaSpec source="teipublisher.odd"/>`) over it — and since that
+  starter points at itself, ODD compilation recurses until the deploy dies with a bare
+  `StackOverflowError`/HTTP 500. The image therefore ships `.odd` as XML, and
+  `restoreAnnotationsOdd()` remains as defence in depth.
+- **base10 is shipped too**, not just `reconcile`/`annotate`/`forms`. The base image bundles its own
+  (older, stock) base10 as a registered profile; the demo app's `modules/registers.xql` snapshot
+  contract and the `@key`/`@ref` resolution in `teipublisher.odd` live in this repo's copy, so a
+  fresh container would otherwise silently run stock behaviour for both.
+
 ## Testing
 
 For some standard ways to test and verify the functionality of the running container, see the

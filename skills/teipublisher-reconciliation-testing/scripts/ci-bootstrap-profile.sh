@@ -75,7 +75,15 @@ while IFS= read -r -d '' file; do
     *.json) ct="application/json" ;;
     *.xql|*.xqm) ct="application/xquery" ;;
     *.xml) ct="application/xml" ;;
+    # An ODD is an XML document despite its extension. Any non-XML Content-Type makes eXist store
+    # it as a *binary* resource; Jinks then copies it into the generated app as binary, base10's
+    # `custom-odd-install` fails its `doc-available()` check and replaces the ODD with
+    # template.odd.xml - whose <schemaSpec source="teipublisher.odd"/> refers to itself, so
+    # compiling it recurses until StackOverflowError and the deploy dies with a bare 500.
+    # See upload-profile.sh, which does this correctly for any profile tree.
+    *.odd|*.odd.xml) ct="application/xml" ;;
     *.js) ct="application/javascript" ;;
+    *.html) ct="application/xml" ;;
     *) ct="text/plain" ;;
   esac
   status=$(curl -sS -u "$ADMIN_USER:$ADMIN_PASS" -X PUT -H "Content-Type: $ct" \
@@ -87,5 +95,37 @@ while IFS= read -r -d '' file; do
   fi
   echo "  uploaded: $rel ($ct)"
 done < <(find "$PROFILE_DIR" -type f ! -path '*/doc/*' -print0)
+
+# 3. Verify that every uploaded ODD really ended up as an XML resource. A wrong Content-Type is
+#    not a cosmetic problem: the binary copy is propagated into the generated app, where base10's
+#    `custom-odd-install` hook replaces it with template.odd.xml - whose <schemaSpec> points back
+#    at teipublisher.odd, i.e. at itself - and ODD compilation then recurses until the deploy dies
+#    with `java:java.lang.StackOverflowError` / HTTP 500. Cheap to check, very expensive to debug.
+VERIFY_XQ="$(mktemp)"
+ODD_LIST="$(cd "$PROFILE_DIR" && find . \( -name '*.odd' -o -name '*.odd.xml' \) ! -path './doc/*' | sed 's#^\./##')"
+if [ -z "$ODD_LIST" ]; then
+  echo "No .odd files in this profile - nothing to verify."
+else
+  {
+    echo 'xquery version "3.1";'
+    echo -n 'string-join(for $f in ('
+    first=1
+    while IFS= read -r odd; do
+      [ -z "$odd" ] && continue
+      if [ "$first" -eq 1 ]; then first=0; else echo -n ', '; fi
+      printf '"%s/%s"' "$TARGET" "$odd"
+    done <<< "$ODD_LIST"
+    echo ') return if (doc-available($f)) then () else $f, ", ")'
+  } > "$VERIFY_XQ"
+  NOT_XML="$(EXISTDB_USER="$ADMIN_USER" EXISTDB_PASS="$ADMIN_PASS" EXISTDB_SERVER="$SERVER" \
+    "$HERE/ad-hoc-xquery.sh" "$VERIFY_XQ" | tr -d '\n')"
+  if [ -n "$NOT_XML" ]; then
+    echo "ERROR: these ODDs are not stored as XML resources: $NOT_XML" >&2
+    echo "       Generating an app from them will fail with StackOverflowError (see the note above)." >&2
+    exit 1
+  fi
+  echo "Verified: every uploaded ODD is an XML resource."
+fi
+rm -f "$VERIFY_XQ"
 
 echo "Profile source upload complete."

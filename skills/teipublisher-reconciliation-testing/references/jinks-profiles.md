@@ -114,6 +114,32 @@ a query envelope to eXist's REST endpoint. For pushing a single already-expanded
 into a generated app during fast debugging, `xst upload <file> /db/apps/<app>/modules/<file>` works
 — but the canonical path for `.tpl.*` edits is watch + update, because templates must be expanded.
 
+### The `application/octet-stream` trap (why `.odd` uploads need an XML Content-Type)
+
+When you upload profile source yourself (rather than via `jinks watch`), **every XML document must
+be PUT with an XML Content-Type** — `application/xml` for `.xml` *and* `.odd`, `doc()`-readable
+templates included. eXist only keeps a resource in its XML store then; any other type (the
+`application/octet-stream` most "deploy a tree" helpers default to) stores it as a **binary
+resource**. Two consequences, the second catastrophic:
+
+1. `.js`/`.json`/`.css`/`.png` are *correctly* binary resources — nothing to fix there.
+2. Jinks copies a profile file into the generated app byte-for-byte, **including its binary resource
+   type**. base10's post-generation hook (`teip:custom-odd-install`) then fails its
+   `doc-available()` check — not because the file is missing, but because it is not an XML
+   document — and stamps `resources/odd/template.odd.xml` over it. That template's
+   `<schemaSpec source="teipublisher.odd"/>` points at the ODD being replaced, i.e. at itself, so
+   `odd:get-compiled` recurses into itself until the JVM throws **`StackOverflowError`** and
+   `jinks update --reinstall` fails with a bare `500` from `/api/generator/<app>/deploy`, leaving
+   the app unroutable (`XQST0059 … transform/<odd>-web-module.xql does not refer to anything`).
+
+Use `scripts/upload-profile.sh <profile> <dir> [--only <list-file>]`, which maps Content-Types by
+real file type and **verifies after the upload that every ODD is an XML resource**, failing loudly
+instead. Diagnose a suspect copy with one ad-hoc query: `doc-available($path)` is `false` for a
+binary resource (or check `xmldb:get-mime-type($path)` → `application/octet-stream`).
+
+An ODD that is *deliberately* blank is fine (it compiles to nothing); the failure mode above is
+specific to an ODD that is not stored as XML.
+
 ## CORS / origin-whitelist (central, not per-handler)
 
 In `base10` the controller echoes the request `Origin` as `Access-Control-Allow-Origin` **iff** it

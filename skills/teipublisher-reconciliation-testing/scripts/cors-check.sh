@@ -28,7 +28,7 @@ check() { # header  regex
     echo "  FAIL $1 missing or doesn't match /$2/"; fail=1
   fi
 }
-check 'Access-Control-Allow-Origin'  "(\\*|${ORIGIN//\//\\/})"
+check 'Access-Control-Allow-Origin'  "(\\*|${ORIGIN})"
 check 'Access-Control-Allow-Methods' "${METHOD}"
 check 'Access-Control-Allow-Headers' "content-type"
 
@@ -38,7 +38,7 @@ real="$(curl -s -D - -o /dev/null -X "${METHOD}" "${URL}" -H "Origin: ${ORIGIN}"
   ${BODY:+--data "${BODY}"} ${CONTENT_TYPE:+-H "Content-Type: ${CONTENT_TYPE}"})"
 echo "${real}"
 if printf '%s' "${real}" | grep -i '^Access-Control-Allow-Origin:' \
-     | grep -iqE "(\\*|${ORIGIN//\//\\/})"; then
+     | grep -iqE "(\*|${ORIGIN})"; then
   echo "  OK   response echoes Access-Control-Allow-Origin"
 else
   echo "  FAIL no Access-Control-Allow-Origin — origin not whitelisted (browser will block the body)"

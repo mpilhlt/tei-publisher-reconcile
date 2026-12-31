@@ -131,6 +131,15 @@ COPY tei-publisher-components/i18n /opt/pb-components/i18n
 # run against this app, has a fully self-consistent profile source to compare against.
 COPY reconcile /opt/profiles/reconcile
 COPY tei-publisher-jinks/profiles/annotate /opt/profiles/annotate
+# base10 is the foundation every other profile composes onto, and this repo's copy carries changes
+# the base image's bundled base10 does not have:
+#   - modules/registers.xql: the local-copy snapshot contract (provenance @source/@synced,
+#     <idno>/<ptr> identifier elements, the `link` property) behind the annotate editor's entity
+#     creation,
+#   - resources/odd/teipublisher.odd: @key/@ref resolution that prefers the first *resolvable*
+#     identifier, so @key=<label slug> + @ref=<register id> still resolves to the register entry.
+# Without it a fresh container would silently run stock behaviour for both.
+COPY tei-publisher-jinks/profiles/base10 /opt/profiles/base10
 # "forms" is a stock Jinks profile (the base image already knows about it), but its bundled
 # config.json is missing "features.forms.enabled" - the flag forms-blocks.html's "scripts"/
 # "styles" templates gate on before loading fore.js/fore.css at all. Without it (and without

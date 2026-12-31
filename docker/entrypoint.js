@@ -274,6 +274,17 @@ const CONTENT_TYPES = {
   '.xql': 'application/xquery',
   '.xqm': 'application/xquery',
   '.xml': 'application/xml',
+  // `.odd` MUST be uploaded as XML, not left to the octet-stream fallback. eXist only keeps a
+  // resource in its XML store when the PUT's Content-Type is an XML type; anything else becomes a
+  // *binary* resource, and Jinks copies such a file into the generated app byte-for-byte, binary
+  // resource type included. base10's post-generation hook (`custom-odd-install`) then cannot
+  // `doc-available()` it and stamps `resources/odd/template.odd.xml` over it - and that template's
+  // <schemaSpec source="teipublisher.odd"/> points at the very ODD being replaced, so
+  // `odd:get-compiled` recurses into itself until the JVM throws StackOverflowError and the whole
+  // package deploy (and with it `jinks update --reinstall`) fails with a bare 500. Confirmed live:
+  // a binary teipublisher.odd in the Jinks registry produced exactly that. Non-XML payloads (.js,
+  // .json, .css, .png, ...) are *correctly* binary resources; only XML documents must be XML here.
+  '.odd': 'application/xml',
   '.js': 'application/javascript',
   '.mjs': 'application/javascript',
   '.html': 'text/html',
@@ -423,21 +434,25 @@ async function createApp() {
   log(`created app "${APP_ABBREV}"`);
 }
 
-// Jinks-server-side gap (confirmed on existdb/teipublisher:10.0.0 and 11.0.2, independent of
-// app config/extends order or which profiles are included - reproduced with jinntap removed
-// entirely and with "annotate" moved first in `extends`; the same hook also runs on
-// `jinks update --reinstall`, so this is called on every boot, see below): a profile's own
-// `resources/odd/<name>.odd` is NOT copied verbatim by the generic per-profile file copy
-// when that same name is also declared in the profile's `config.json` "odds" list. Instead,
-// base10's own post-generation hook (`teip:custom-odd-install` in its `setup.xql`) treats any
-// declared-but-not-yet-present ODD as "needs a blank starter" and unconditionally stamps an
-// empty `<schemaSpec .../>` over it - discarding every one of annotate's `annotations.odd`
-// elementSpecs (the cssClass="annotation ... authority" rules pb-view-annotate.js depends on
-// to make entity mentions clickable at all). Confirmed via a real `jinks create`: the
-// Jinks-registered profile copy (`/db/apps/jinks/profiles/annotate/...`) is byte-identical to
-// this repo's source throughout - only the generated app's own copy ends up blank. Restore it
-// explicitly, the same "Jinks doesn't reliably propagate this on its own" pattern already used
-// for tei-publisher-lib/roaster above.
+// annotate's own ODD is restored into the app explicitly. Symptom (confirmed on
+// existdb/teipublisher:10.0.0 and 11.0.2, independent of app config/extends order or which
+// profiles are included - reproduced with jinntap removed entirely and with "annotate" moved
+// first in `extends`; the same hook also runs on `jinks update --reinstall`, so this is called on
+// every boot, see below): this profile's
+// `resources/odd/annotations.odd` is replaced by base10's blank starter
+// (`teip:custom-odd-install` in its `setup.xql`), discarding every one of annotate's
+// elementSpecs - the cssClass="annotation ... authority" rules pb-view-annotate.js depends on to
+// make entity mentions clickable at all.
+//
+// Root cause, established later: the profile upload used to store `.odd` files as binary
+// resources (`.odd` was missing from CONTENT_TYPES, so it fell back to octet-stream). eXist only
+// keeps a resource in its XML store for an XML Content-Type, and Jinks copies such a file into
+// the app byte-for-byte *including* its binary resource type. The hook then fails its
+// `doc-available()` check - not because the file is absent, but because it is not an XML
+// document - and stamps the starter over it. CONTENT_TYPES now maps `.odd` to application/xml,
+// so the uploaded file is a real XML resource and the hook is satisfied (verified: a fresh boot
+// and a `--reinstall` both keep all 18 of annotations.odd's elementSpecs). The restore below
+// stays as defence in depth - it is idempotent and cheap, and this hook has bitten twice before.
 async function restoreAnnotationsOdd() {
   const localPath = '/opt/profiles/annotate/resources/odd/annotations.odd';
   const body = await readFile(localPath);
@@ -533,6 +548,14 @@ async function main() {
 
   if (!(await isAppInitialized())) {
     log(`"${APP_ABBREV}" not found - running first-boot setup...`);
+    // base10 FIRST and before createApp(): it is the foundation the other profiles compose onto,
+    // and this image carries a patched copy (see ../Dockerfile's COPY comment) that the base
+    // image's bundled base10 lacks.
+    await deployProfileTree('/opt/profiles/base10', 'base10');
+    // Re-widen directly after uploading base10: that upload replaces base10/config.json, i.e. the
+    // manifest widened a few lines above. Idempotent (and a no-op for this repo's copy, which
+    // already declares semver-min 1 / semver-max 2).
+    await widenBase10RoasterDependency();
     await deployProfileTree('/opt/profiles/reconcile', 'reconcile');
     await deployProfileTree('/opt/profiles/annotate', 'annotate');
     // Patched stock profile (see ../Dockerfile's COPY comment): fixes a missing

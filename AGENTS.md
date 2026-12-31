@@ -215,6 +215,23 @@ app, whichever profile.
   it never touches the Jinks-registered copy that regeneration actually reads from. This bit twice
   in this project (once for the whole `annotate` profile, once for a single dispatcher file) before
   becoming a standing habit.
+- **An uploaded resource is only an XML document if its PUT `Content-Type` said so — and `.odd` is
+  an XML document with a deceptive extension.** eXist keeps a resource in its XML store only for an
+  XML Content-Type (`application/xml`, `text/xml`, …); anything else — including the
+  `application/octet-stream` that most generic "deploy a tree" helpers fall back to — stores it as a
+  **binary resource**. `.js`/`.json`/`.css`/`.png` are correctly binary; `.odd` is not. The damage is
+  not local: Jinks copies a profile file into the generated app *including its binary resource
+  type*, base10's `teip:custom-odd-install` hook (`setup.xql`) then fails its `doc-available()` check
+  — the file exists, it just isn't an XML document — and stamps `resources/odd/template.odd.xml`
+  over it, whose `<schemaSpec source="teipublisher.odd"/>` refers to *itself*. `odd:get-compiled`
+  then recurses until the JVM throws `java:java.lang.StackOverflowError`: `jinks update --reinstall`
+  dies with a bare `500` from `/api/generator/<app>/deploy`, and the app is left unroutable
+  (`XQST0059 … transform/<odd>-web-module.xql does not refer to anything`) while a later plain
+  `jinks update` only says "No changes detected". Diagnose in one query: `doc-available($path)` is
+  `false` / `xmldb:get-mime-type($path)` is `application/octet-stream`. Use
+  `skills/…/scripts/upload-profile.sh <profile> <dir> [--only <list-file>]`, which maps Content-Types
+  by real file type and verifies every ODD arrived as XML (this cost an hour to trace once; see also
+  `docker/entrypoint.js`'s `CONTENT_TYPES` and `docker/README.md`).
 - **`.tpl.*` files need real template expansion before they're valid `.xql`/`.json`/etc.** —
   `[% for/let/if %]` control markers and `[[ expression ]]` interpolations. Prefer letting
   `jinks update`/`jinks create` do this (it's the real template engine); if you must hand-expand one

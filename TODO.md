@@ -44,7 +44,15 @@ both local testbenches — artifacts under `reconcile/doc/testbench-runs/`, labe
     starter ODD, exactly as app *creation* does (10344 → 1324 bytes, and zero
     `annotation … authority` cssClasses in `/api/parts` output). The entrypoint's restore ran on
     first boot only, so a reinstalled app silently lost all entity markup; it now runs on every
-    boot, before the ODD recompile.
+    boot, before the ODD recompile. **Root cause found later:** `.odd` was missing from the upload
+    Content-Type map, so the registry copy was stored as a *binary* eXist resource; Jinks propagates
+    that resource type into the app, base10's `teip:custom-odd-install` hook then fails its
+    `doc-available()` check and stamps the starter — whose `<schemaSpec source="teipublisher.odd"/>`
+    points at itself. For `annotations.odd` that merely blanks it (still compiles); for
+    `teipublisher.odd` itself it makes `odd:get-compiled` recurse until
+    `java:java.lang.StackOverflowError`, killing `--reinstall` with a bare 500 and leaving the app
+    unroutable. Both `docker/entrypoint.js` and `scripts/ci-bootstrap-profile.sh` now map `.odd` to
+    `application/xml`, and `scripts/upload-profile.sh` verifies it after every upload.
   - The annotation toolbar needs ~1830 px for a single row (see the layout section below).
 - **The published images (`:0.1.3`, `:latest`) still contain the 10.0.0 build** and only move to
   this one when a release is cut.
