@@ -6,8 +6,9 @@
 # false pass).
 #
 # Suites: the reconcile profile's own (config / conditions / negotiation) plus, when the app
-# was generated from a base10 profile that ships test/xqsuite, base10's register-copy suite
-# (the render-back-onto-TEI snapshot contract of rapi:create-record).
+# was generated from a base10 profile that ships test/xqsuite, base10's register suites (the
+# render-back-onto-TEI snapshot contract of rapi:create-record, and its roundtrip determinism:
+# same record -> same entry, same entry -> same document).
 #
 # Usage: ci-run-xqsuite.sh <abbrev> [server]
 set -euo pipefail
@@ -39,13 +40,18 @@ add_suite t3 "http://teipublisher.com/api/reconcile/negotiation/test" "reconcile
 # module instead of assuming it is deployed (a missing module would fail the whole query).
 # Probed via the collection listing, not a REST GET: a plain GET on a .xqm *executes* it and
 # ?_source=yes is not permitted for these resources.
-BASE10_MODULE="/db/apps/${ABBREV}/test/xqsuite/registers-copy.xqm"
-PROBE="'registers-copy.xqm' = xmldb:get-child-resources('/db/apps/${ABBREV}/test/xqsuite')"
-if [ "$(EXISTDB_SERVER="$SERVER" EXISTDB_USER="$USER" EXISTDB_PASS="$PASS" "$HERE/ad-hoc-xquery.sh" <<< "$PROBE" | tr -d '[:space:]')" = "true" ]; then
-  add_suite t4 "http://teipublisher.com/api/registers/copy/test" "registers-copy.xqm"
-else
-  echo "note: ${BASE10_MODULE} not deployed, skipping the base10 register-copy suite" >&2
-fi
+add_if_deployed() {
+  # add_if_deployed <prefix> <namespace> <file>
+  if [ "$(EXISTDB_SERVER="$SERVER" EXISTDB_USER="$USER" EXISTDB_PASS="$PASS" "$HERE/ad-hoc-xquery.sh" \
+        <<< "'${3}' = xmldb:get-child-resources('/db/apps/${ABBREV}/test/xqsuite')" | tr -d '[:space:]')" = "true" ]; then
+    add_suite "$1" "$2" "$3"
+  else
+    echo "note: /db/apps/${ABBREV}/test/xqsuite/${3} not deployed, skipping its suite" >&2
+  fi
+}
+
+add_if_deployed t4 "http://teipublisher.com/api/registers/copy/test" "registers-copy.xqm"
+add_if_deployed t5 "http://teipublisher.com/api/registers/roundtrip/test" "registers-roundtrip.xqm"
 
 QUERY="$(mktemp)"
 cat > "$QUERY" << XQEOF

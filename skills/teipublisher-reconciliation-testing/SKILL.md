@@ -46,7 +46,10 @@ Most iterations stay in layers 1–3; only gate "done" on layer 4.
 1. **Ad-hoc XQuery (no HTTP).** Run a snippet directly in eXist to check pure logic — query
    parsing, scoring, manifest assembly, `xs:*` coercion. `scripts/ad-hoc-xquery.sh`. Catches
    compile errors and type mismatches in seconds. (XQSuite `%test:*` unit tests are also available
-   for reusable functions; see the Cypress reference for where they fit.)
+   for reusable functions; see the Cypress reference for where they fit.) `scripts/ci-run-xqsuite.sh
+   <abbrev>` runs the project's XQSuite modules — reconcile's config/conditions/negotiation plus
+   base10's register snapshot and roundtrip suites — as one composed suite and is the cheapest way
+   to check server-side logic without HTTP.
 2. **Deploy, then HTTP integration in Cypress.** This is the project's native harness and your
    main loop. `cy.api()` (which sets a localhost `Origin`, so it is CORS-clean) hits the route;
    `cy.validateSchema()` checks the body against the reconciliation JSON Schema. See

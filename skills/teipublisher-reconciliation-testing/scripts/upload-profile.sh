@@ -111,6 +111,7 @@ while IFS= read -r rel; do
     *.xml|*.odd|*.odd.xml) ct="application/xml" ;;
     *.html) ct="application/xml" ;;     # Jinks reads page templates with doc(), as XML
     *.js) ct="application/javascript" ;;
+    *.md) ct="text/markdown" ;;
     *.css) ct="text/css" ;;
     *.svg) ct="image/svg+xml" ;;
     *.png) ct="image/png" ;;
