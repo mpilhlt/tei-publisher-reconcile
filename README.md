@@ -129,7 +129,8 @@ Two things decide the attributes a linked entity gets, and neither is a per-type
    be added for a target — the annotation form declares only the visible id field and hidden
    inputs are created on demand. `source=connector` is the only source which is not a value of the
    match: it resolves to the authority that produced it (`@source="gnd"`, `@source="reconc"`, or
-   the wrapper's register name for a local hit), so an annotation can record its own provenance.
+   `@source="register_person"` for a hit from the app's own person register, prefixed so local data
+   is never mistaken for an external authority), so an annotation can record its own provenance.
 
 So `fields` unset (or `""`) — and thus a stock `annotate` profile — reproduces the historical
 single-id output, while an app importing more writes only what it explicitly asks for. Existing

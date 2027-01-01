@@ -210,22 +210,27 @@ an `id`/`label` source. The shipped template therefore only declares extras:
 <pb-authority-lookup subscribe="transcription" emit="transcription" key="ref" label="key">
     <pb-authority connector="Custom" name="person" fields="link=link,gnd=extend:gnd,source=connector">
         <pb-authority connector="ReconciliationService" source="reconc"
-            endpoint="..." type="person"></pb-authority>
-        <pb-authority connector="GND" prefix="gnd"></pb-authority>
+            endpoint="..." type="person" fields="role=extend:occupation"></pb-authority>
+        <pb-authority connector="GND" prefix="gnd" fields="role=extend:profession"></pb-authority>
     </pb-authority>
     ...
 ```
 
-A nested connector may declare its own `fields` (e.g. `thesaurus=extend:thesaurus`) when its
-service offers properties the others do not; matches it produced use that mapping, with the wrapper
-supplying every target it does not name, and the nested (more specific) one winning where both name
-the same target. No form field has to be added for a target: the form declares only the visible id
-field and a hidden input is created on demand when a match provides a value.
+A nested connector may declare its own `fields` when its authority knows a property the others do
+not — here both nested connectors map `role`, each from the property id *its own* authority uses for
+the person's occupation (`occupation` from this app's TEI data, `profession` from lobid's GND
+record). Matches a nested connector produced use that mapping, with the wrapper supplying every
+target it does not name, and the nested (more specific) one winning where both name the same target;
+so every person match still gets `@link`, `@gnd` and `@source` from the wrapper, whichever authority
+answered. A wrapper-level `role=extend:occupation` could not have done that: an `extend:` source is
+resolved by property id alone. No form field has to be added for a target: the form declares only
+the visible id field and a hidden input is created on demand when a match provides a value.
 
 `source=connector` is the one source which does not read the match: it resolves to the authority
-which produced it, so `@source` records where the entity came from (`gnd`, `reconc`, or `person` for
-the wrapper's own register — the connector's `source` attribute, else its `prefix`, else its type).
-Nothing is written by default there either: a stock app has no `@source`.
+which produced it, so `@source` records where the entity came from (`gnd`, `reconc`, or
+`register_person` for the app's own person register, prefixed so local data is never mistaken for an
+external authority of the same name — the connector's `source` attribute, else its `prefix`, else
+its type). Nothing is written by default there either: a stock app has no `@source`.
 
 What that means in practice, by configuration:
 
@@ -235,7 +240,8 @@ What that means in practice, by configuration:
 | `ref` | unset / `""` | `@ref` = id, `@key` = label |
 | `ref` | `link=link` (place, organization, work) | the above + `@link` |
 | `ref` | `link=link,source=connector` (term) | the above + `@source` = the authority |
-| `ref` | `link=link,gnd=extend:gnd,source=connector` (person) | the above + `@gnd`, fetched from `/extend` |
+| `ref` | `link=link,gnd=extend:gnd,source=connector` (person wrapper) | the above + `@gnd`, fetched from `/extend` |
+| `ref` | ... plus `role=extend:occupation` / `role=extend:profession` on the *nested* connectors | + `@role` with the person's occupation, from the property id the answering authority uses |
 | `ref` | `ref=id,key=label,link=link` | exactly as written — naming the identity is still allowed |
 
 An app importing its own properties from its own reconciliation service only adds pairs to the
